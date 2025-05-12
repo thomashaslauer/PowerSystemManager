@@ -14,3 +14,6 @@ def load_spreadsheets(folder_path):
             dataframes[df_name] = pd.read_excel(full_path)
     return dataframes
 
+def get_dict(df, row):
+    row_dict = {i: val for i, val in enumerate(df.iloc[row])}
+    return row_dict
