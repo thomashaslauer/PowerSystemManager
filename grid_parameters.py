@@ -15,5 +15,11 @@ lines = {
 # Add reverse direction for bidirectional flows
 lines.update({(j, i): cap for (i, j), cap in list(lines.items()) if (j, i) not in lines})
 
-# Define the generation capacity of dispatchable power
+# Define the generation capacity of dispatchable power in MW
 max_controllable_gen = {i: c for i, c in enumerate([1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000])}
+
+# Define the initial storage level of power stores in MWh
+initial_storage = {i: c for i, c in enumerate([0, 0, 0, 0, 0, 0, 0, 0, 0])}
+max_storage = {i: c for i, c in enumerate([100, 100, 100, 100, 100, 100, 100, 100, 100])}
+max_discharge = {i: c for i, c in enumerate([500, 500, 500, 500, 500, 500, 500, 500, 500])}
+max_charge = {i: c for i, c in enumerate([500, 500, 500, 500, 500, 500, 500, 500, 500])}
