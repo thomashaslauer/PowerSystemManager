@@ -8,3 +8,6 @@ dependencies:
   - matplotlib=3.10.1
   - odfpy=1.4.1
   - pulp=2.8.0
+  - dash=3.0.4
+  - dash-leaflet=1.0.15
+  - dash-bootstrap-components=2.0.2

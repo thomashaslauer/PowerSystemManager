@@ -13,3 +13,4 @@ for t in range(const.HOURS_TOTAL):
                                   helpers.get_dict(dataframes['PV_profile_nodes'], t),
                                   result.next_storage)
     result = sim.model_flow(snapshot)
+
