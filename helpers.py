@@ -15,5 +15,7 @@ def load_spreadsheets(folder_path):
     return dataframes
 
 def get_dict(df, row):
-    row_dict = {i: val for i, val in enumerate(df.iloc[row])}
-    return row_dict
+    row_series = df.iloc[row]
+    row_series = row_series.drop(labels='timestamp', errors='ignore')  # in case timestamp exists
+    return {i: row_series[col] for i, col in enumerate(row_series.index)}
+

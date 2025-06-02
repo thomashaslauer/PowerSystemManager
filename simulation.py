@@ -2,7 +2,6 @@ import pulp
 import grid_parameters as grid
 import datatypes
 
-
 def model_flow(snapshot: datatypes.GridSnapshot) -> datatypes.FlowResult:
     # Sets and constants
     edges = grid.lines
