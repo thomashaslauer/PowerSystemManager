@@ -2,6 +2,7 @@ import dash
 from dash import html, dcc, Input, Output, State, callback, dash_table
 import dash_leaflet as dl
 import dash_bootstrap_components as dbc
+import plotly.graph_objects as go
 import pandas as pd
 import simulation as sim
 import grid_parameters as grid
@@ -15,6 +16,9 @@ app = dash.Dash(__name__, suppress_callback_exceptions=True)
 # Load initial data
 dataframes = helpers.load_spreadsheets('spreadsheets')
 initial_storage = grid.initial_storage
+
+nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
+quantities = ['demand', 'wind', 'solar']
 
 # App layout
 app.layout = html.Div([
@@ -58,6 +62,25 @@ app.layout = html.Div([
 
         # Right Section: Graph
         html.Div([
+            html.Div([
+                html.Label("Select Node"),
+                dcc.Dropdown(
+                    id='node-dropdown',
+                    options=[{'label': node, 'value': node} for node in nodes],
+                    value='Bgld',
+                    clearable=False
+                )
+            ], style={'width': '30%', 'display': 'inline-block'}),
+
+            html.Div([
+                html.Label("Select Quantity"),
+                dcc.Dropdown(
+                    id='quantity-dropdown',
+                    options=[{'label': q.capitalize(), 'value': q} for q in quantities],
+                    value='demand',
+                    clearable=False
+                )
+            ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
             dcc.Store(id='simulation-store'),
             dcc.Graph(id='simulation-graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
@@ -109,28 +132,52 @@ def detect_change(new_data, old_data):
 
 @app.callback(
     Output('simulation-graph', 'figure'),
-    Input('simulation-store', 'data')
+    Input('node-dropdown', 'value'),
+    Input('quantity-dropdown', 'value'),
+    Input('editable-table', 'data')
 )
-def update_graph(sim_data):
-    if not sim_data:
-        return dash.no_update
-
-    df = pd.DataFrame(sim_data)
-
-    return {
-        'data': [{
-            'x': df['t'],
-            'y': df['demand_node_0'],
-            'type': 'line',
-            'name': 'Demand at Node 0'
-        }],
-        'layout': {
-            'title': 'Demand at Node 0 over Time',
-            'xaxis': {'title': 'Hour'},
-            'yaxis': {'title': 'Demand [MW]'},
-            'template': 'plotly_white'
-        }
+def update_graph(selected_node, selected_quantity, table_data):
+    df_key_map = {
+        'demand': 'demand_nodes',
+        'wind': 'wind_profile_nodes',
+        'solar': 'PV_profile_nodes'
     }
+
+    df_key = df_key_map.get(selected_quantity)
+    if df_key not in dataframes:
+        return go.Figure().update_layout(title=f"Data not available for {selected_quantity}")
+
+    df = dataframes[df_key]
+    x = df['timestamp'] if 'timestamp' in df.columns else df.index
+
+    if selected_quantity == 'demand':
+        y = df[selected_node]
+
+    else:
+        ic_df = pd.DataFrame(table_data)
+        tech_map = {'wind': 'Wind', 'solar': 'Solar'}
+        tech = tech_map[selected_quantity]
+
+        try:
+            installed_capacity = float(ic_df.loc[
+                (ic_df['Technology'] == tech), selected_node
+            ].values[0])
+        except (KeyError, IndexError, ValueError):
+            return go.Figure().update_layout(
+                title=f"No valid installed capacity for {selected_node} and {tech}"
+            )
+
+        y = df[selected_node] * installed_capacity
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=selected_node))
+    fig.update_layout(
+        title=f"{selected_quantity.capitalize()} at {selected_node}",
+        xaxis_title="Time",
+        yaxis_title=f"{selected_quantity.capitalize()} [MW]",
+        template='plotly_white'
+    )
+    return fig
 
 if __name__ == '__main__':
     app.run(debug=True)
