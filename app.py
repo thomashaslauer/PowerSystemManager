@@ -18,7 +18,7 @@ dataframes = helpers.load_spreadsheets('spreadsheets')
 initial_storage = grid.initial_storage
 
 nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
-quantities = ['demand', 'wind', 'solar']
+quantities = ['demand', 'biomass', 'fossil_gas', 'runofriver', 'wind', 'solar']
 
 # App layout
 app.layout = html.Div([
@@ -76,7 +76,7 @@ app.layout = html.Div([
                 html.Label("Select Quantity"),
                 dcc.Dropdown(
                     id='quantity-dropdown',
-                    options=[{'label': q.capitalize(), 'value': q} for q in quantities],
+                    options=[{'label': q.replace('_', ' ').capitalize(), 'value': q} for q in quantities],
                     value='demand',
                     clearable=False
                 )
@@ -105,7 +105,7 @@ def detect_change(new_data, old_data):
     result = datatypes.FlowResult(next_storage=grid.initial_storage)
     dataframes['installed_capacity'] = pd.DataFrame(new_data)
 
-    demand_timeseries = []
+    timeseries = []
     for t in range(const.HOURS_TOTAL):
         snapshot = datatypes.GridSnapshot(
             helpers.get_dict(dataframes['demand_nodes'], t),
@@ -115,8 +115,13 @@ def detect_change(new_data, old_data):
         )
         result = sim.model_flow(snapshot)
 
-        # Save demand of node 0 at each timestep
-        demand_timeseries.append({'t': t, 'demand_node_0': snapshot.demand.get(0, 0.0)})
+        # Save demand entries of result at each timestep
+        timeseries.append({
+            't': t,
+            'dispatch_gas': result.dispatch_gas,
+            'dispatch_biomass': result.dispatch_biomass,
+            'dispatch_runofriver': result.dispatch_runofriver
+        })
 
     # Detect and report change
     for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
@@ -125,25 +130,55 @@ def detect_change(new_data, old_data):
                 return (
                     f"Changed value in row {i}, column '{key}' from {old_row[key]} to {new_row[key]}",
                     new_data,
-                    demand_timeseries
+                    timeseries
                 )
 
-    return "No detectable changes", new_data, demand_timeseries
+    return "No detectable changes", new_data, timeseries
 
 @app.callback(
     Output('simulation-graph', 'figure'),
     Input('node-dropdown', 'value'),
     Input('quantity-dropdown', 'value'),
-    Input('editable-table', 'data')
+    Input('editable-table', 'data'),
+    Input('simulation-store', 'data')
 )
-def update_graph(selected_node, selected_quantity, table_data):
+def update_graph(selected_node, selected_quantity, table_data, simulation_data):
+
     df_key_map = {
         'demand': 'demand_nodes',
         'wind': 'wind_profile_nodes',
-        'solar': 'PV_profile_nodes'
+        'solar': 'PV_profile_nodes',
+        'fossil_gas': 'dispatch_gas',
+        'biomass': 'dispatch_biomass',
+        'runofriver': 'dispatch_runofriver'
     }
 
     df_key = df_key_map.get(selected_quantity)
+
+    # Handle dispatch separately
+    if selected_quantity in ['fossil_gas', 'biomass', 'runofriver']:
+        dispatch_data = simulation_data
+        if not dispatch_data:
+            return go.Figure().update_layout(title="No simulation data available.")
+
+        if not hasattr(grid, "node_ids") or selected_node not in grid.node_ids:
+            return go.Figure().update_layout(title=f"Node ID for {selected_node} not found.")
+
+        node_id = str(grid.node_ids[selected_node])
+        x = [entry['t'] for entry in dispatch_data]
+        y = [entry[df_key].get(node_id, 0.0) for entry in dispatch_data]
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=f"{selected_quantity} dispatch"))
+        fig.update_layout(
+            title=f"{selected_quantity.replace('_', ' ').capitalize()} Dispatch at {selected_node}",
+            xaxis_title="Time",
+            yaxis_title="Power [MW]",
+            template='plotly_white'
+        )
+        return fig
+
+    # === For non-dispatch: load from static dataframes ===
     if df_key not in dataframes:
         return go.Figure().update_layout(title=f"Data not available for {selected_quantity}")
 

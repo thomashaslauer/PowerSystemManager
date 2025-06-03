@@ -10,6 +10,8 @@ class GridSnapshot:                 # Represents the time-variant properties of 
 
 @dataclass
 class FlowResult:
-    dispatch_gen: Dict[int, float] = field(default_factory=dict)
+    dispatch_gas: Dict[int, float] = field(default_factory=dict)
+    dispatch_biomass: Dict[int, float] = field(default_factory=dict)
+    dispatch_runofriver: Dict[int, float] = field(default_factory=dict)
     flows: Dict[Tuple[int, int], float] = field(default_factory=dict)
     next_storage: Dict[int, float] = field(default_factory=dict)

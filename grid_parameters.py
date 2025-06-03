@@ -1,6 +1,18 @@
 internal_nodes = list(range(9)) # 0:Bgld, 1:Ktn, 2:OÖ, 3:NÖ, 4:Sbg, 5:Stmk, 6:T, 7:Vbg, 8:W
 external_nodes = list(range(100, 106))  # 100:CH, 101:GER, 102:IT, 103:HUN, 104:CZ, 105:SLO
 
+node_ids = {
+    "Bgld": 0,
+    "Ktn":  1,
+    "OÖ":   2,
+    "NÖ":   3,
+    "Sbg":  4,
+    "Stmk": 5,
+    "T":    6,
+    "Vbg":  7,
+    "W":    8
+}
+
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
     (0, 3): 5150, (0, 5): 1660, (0, 103): 3000,
