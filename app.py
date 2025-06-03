@@ -20,6 +20,23 @@ initial_storage = grid.initial_storage
 nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 quantities = ['demand', 'biomass', 'fossil_gas', 'runofriver', 'wind', 'solar']
 
+initial_timeseries = []
+result = datatypes.FlowResult(next_storage=grid.initial_storage)
+for t in range(const.HOURS_TOTAL):
+    snapshot = datatypes.GridSnapshot(
+        helpers.get_dict(dataframes['demand_nodes'], t),
+        helpers.get_dict(dataframes['wind_profile_nodes'], t),
+        helpers.get_dict(dataframes['PV_profile_nodes'], t),
+        result.next_storage
+    )
+    result = sim.model_flow(snapshot)
+    initial_timeseries.append({
+        't': t,
+        'dispatch_gas': result.dispatch_gas,
+        'dispatch_biomass': result.dispatch_biomass,
+        'dispatch_runofriver': result.dispatch_runofriver
+    })
+
 # App layout
 app.layout = html.Div([
     html.H1("Energieplaner 2.0"),
@@ -56,7 +73,8 @@ app.layout = html.Div([
                                      ),
                 html.Div(id='change-output'),
                 dcc.Store(id='original-data', data=dataframes['installed_capacity'].to_dict('records'))
-            ])
+            ]),
+            dbc.Button("Run Simulation", id="run-button", color="primary"),
         ], style={'flex': '1', 'min-width': '0', 'height': '90vh'}),
 
 
@@ -81,7 +99,7 @@ app.layout = html.Div([
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
-            dcc.Store(id='simulation-store'),
+            dcc.Store(id='simulation-store', data=initial_timeseries),
             dcc.Graph(id='simulation-graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
@@ -95,10 +113,13 @@ app.layout = html.Div([
     Output('change-output', 'children'),
     Output('original-data', 'data'),
     Output('simulation-store', 'data'),
-    Input('editable-table', 'data'),
-    State('original-data', 'data')
+    Input('run-button', 'n_clicks'),
+    State('editable-table', 'data'),
+    State('original-data', 'data'),
+    prevent_initial_call=True
 )
-def detect_change(new_data, old_data):
+
+def detect_change(n_clicks, new_data, old_data):
     if new_data == old_data:
         return dash.no_update, old_data, dash.no_update
 
