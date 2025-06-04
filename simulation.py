@@ -1,8 +1,15 @@
+import pandas as pd
 import pulp
 import grid_parameters as grid
 import datatypes
+import helpers
 
-def model_flow(snapshot: datatypes.GridSnapshot) -> datatypes.FlowResult:
+def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataFrame) -> datatypes.FlowResult:
+    # processing the information from installed_capacity_df
+    max_fossilgas_gen = helpers.get_constraint('Fossil Gas', installed_capacity_df)
+    max_biomass_gen = helpers.get_constraint('Biomass', installed_capacity_df)
+    max_runofriver_gen = helpers.get_constraint('Hydro Run-of-river', installed_capacity_df)
+
     # Sets and constants
     edges = grid.lines
     internal_nodes = grid.internal_nodes
@@ -27,9 +34,9 @@ def model_flow(snapshot: datatypes.GridSnapshot) -> datatypes.FlowResult:
     # Constraints
     for i in internal_nodes:
         # Max dispatchable generation
-        prob += gen_fossil_gas[i] <= grid.max_controllable_gen[i], f"MaxControlGen_FossilGas_{i}"
-        prob += gen_biomass[i] <= grid.max_controllable_gen[i], f"MaxControlGen_Biomass_{i}"
-        prob += gen_runofriver[i] <= grid.max_controllable_gen[i], f"MaxControlGen_RunOfRiver_{i}"
+        prob += gen_fossil_gas[i] <= max_fossilgas_gen[i], f"MaxGen_FossilGas_{i}"
+        prob += gen_biomass[i] <= max_biomass_gen[i], f"MaxGen_Biomass_{i}"
+        prob += gen_runofriver[i] <= max_runofriver_gen[i], f"MaxGen_RunOfRiver_{i}"
 
         # Storage limits
         prob += charge[i] <= grid.max_charge[i], f"MaxCharge_{i}"
@@ -72,9 +79,7 @@ def model_flow(snapshot: datatypes.GridSnapshot) -> datatypes.FlowResult:
     dispatch_gas = {i: gen_fossil_gas[i].varValue for i in internal_nodes}
     dispatch_biomass = {i: gen_biomass[i].varValue for i in internal_nodes}
     dispatch_runofriver = {i: gen_runofriver[i].varValue for i in internal_nodes}
-    power_flows = {
-        (i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue > 0
-    }
+    power_flows = {(i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue > 0}
 
     # Compute next storage level
     next_storage = {}

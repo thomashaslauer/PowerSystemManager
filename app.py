@@ -16,12 +16,12 @@ app = dash.Dash(__name__, suppress_callback_exceptions=True)
 # Load initial data
 dataframes = helpers.load_spreadsheets('spreadsheets')
 initial_storage = grid.initial_storage
+initial_timeseries = []
+result = datatypes.FlowResult(next_storage=grid.initial_storage)
 
 nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 quantities = ['demand', 'biomass', 'fossil_gas', 'runofriver', 'wind', 'solar']
 
-initial_timeseries = []
-result = datatypes.FlowResult(next_storage=grid.initial_storage)
 for t in range(const.HOURS_TOTAL):
     snapshot = datatypes.GridSnapshot(
         helpers.get_dict(dataframes['demand_nodes'], t),
@@ -29,7 +29,7 @@ for t in range(const.HOURS_TOTAL):
         helpers.get_dict(dataframes['PV_profile_nodes'], t),
         result.next_storage
     )
-    result = sim.model_flow(snapshot)
+    result = sim.model_flow(snapshot, dataframes['installed_capacity'])
     initial_timeseries.append({
         't': t,
         'dispatch_gas': result.dispatch_gas,
@@ -43,42 +43,42 @@ app.layout = html.Div([
 
     # === MAIN SECTION: Map + Table + Graph ===
     html.Div([
-        # Left Section: Map + Table
+        # Left Section: Map + Table + Button
         html.Div([
-            dl.Map(center=[47.6964, 13.3458], zoom=7.25, children=[
+            dl.Map(center=const.CENTER_COORDINATES, zoom=const.ZOOM, children=[
                 dl.TileLayer(
                     url='https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
                     attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-                ), *[
+                ),
+                *[
                     dl.Marker(position=grid.node_locations[i], children=dl.Tooltip(f"Node {i}"))
                     for i in grid.internal_nodes
                     if i in grid.node_locations
-                ], *[
+                ],
+                *[
                     dl.Polyline(positions=[grid.node_locations[i], grid.node_locations[j]])
                     for (i, j) in grid.lines
                     if i in grid.internal_nodes and j in grid.internal_nodes
                         and i in grid.node_locations and j in grid.node_locations
                 ]
-            ], style={
-                'height': '50%', 'width': '100%', 'background-color': '#6BA3A3'
-            }),
+            ], style={'height': '50%', 'width': '100%', 'background-color': '#6BA3A3'}),
             dbc.Container([
-                dash_table.DataTable(id='editable-table',
-                                     data=dataframes['installed_capacity'].to_dict('records'),
-                                     columns=[
-                                         {"name": i, "id": i, "editable": i != "Technology"}
-                                         for i in dataframes['installed_capacity'].columns
-                                     ],
-                                     editable=True
-                                     ),
+                dash_table.DataTable(
+                    id='editable-table',
+                    data=dataframes['installed_capacity'].to_dict('records'),
+                    columns=[
+                        {"name": i, "id": i, "editable": i != "Technology"}
+                        for i in dataframes['installed_capacity'].columns
+                    ],
+                    editable=True
+                ),
                 html.Div(id='change-output'),
                 dcc.Store(id='original-data', data=dataframes['installed_capacity'].to_dict('records'))
             ]),
             dbc.Button("Run Simulation", id="run-button", color="primary"),
         ], style={'flex': '1', 'min-width': '0', 'height': '90vh'}),
 
-
-        # Right Section: Graph
+        # Right Section: Graph controls + Graph
         html.Div([
             html.Div([
                 html.Label("Select Node"),
@@ -89,7 +89,6 @@ app.layout = html.Div([
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block'}),
-
             html.Div([
                 html.Label("Select Quantity"),
                 dcc.Dropdown(
@@ -103,12 +102,11 @@ app.layout = html.Div([
             dcc.Graph(id='simulation-graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
-        ], style={
-            'flex': '1', 'min-width': '0', 'height': '90vh', 'margin-top': '0px'
-        })
+        ], style={'flex': '1', 'min-width': '0', 'height': '90vh', 'margin-top': '0px'})
     ], style={'display': 'flex', 'gap': '10px', 'height': '90vh', 'flex-wrap': 'wrap'})
 ])
 
+# CALLBACK: Detect changes to the table & re-run simulation
 @app.callback(
     Output('change-output', 'children'),
     Output('original-data', 'data'),
@@ -120,12 +118,13 @@ app.layout = html.Div([
 )
 
 def detect_change(n_clicks, new_data, old_data):
+    # If nothing changed, do nothing
     if new_data == old_data:
         return dash.no_update, old_data, dash.no_update
 
-    result = datatypes.FlowResult(next_storage=grid.initial_storage)
+    installed_capacity_df = pd.DataFrame(new_data)
     dataframes['installed_capacity'] = pd.DataFrame(new_data)
-
+    result = datatypes.FlowResult(next_storage=grid.initial_storage)
     timeseries = []
     for t in range(const.HOURS_TOTAL):
         snapshot = datatypes.GridSnapshot(
@@ -134,9 +133,8 @@ def detect_change(n_clicks, new_data, old_data):
             helpers.get_dict(dataframes['PV_profile_nodes'], t),
             result.next_storage
         )
-        result = sim.model_flow(snapshot)
+        result = sim.model_flow(snapshot, installed_capacity_df)
 
-        # Save demand entries of result at each timestep
         timeseries.append({
             't': t,
             'dispatch_gas': result.dispatch_gas,
@@ -156,6 +154,7 @@ def detect_change(n_clicks, new_data, old_data):
 
     return "No detectable changes", new_data, timeseries
 
+# CALLBACK: Update Graph
 @app.callback(
     Output('simulation-graph', 'figure'),
     Input('node-dropdown', 'value'),
@@ -173,7 +172,6 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
         'biomass': 'dispatch_biomass',
         'runofriver': 'dispatch_runofriver'
     }
-
     df_key = df_key_map.get(selected_quantity)
 
     # Handle dispatch separately
@@ -199,7 +197,7 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
         )
         return fig
 
-    # === For non-dispatch: load from static dataframes ===
+    # For non-dispatch: load from static dataframes
     if df_key not in dataframes:
         return go.Figure().update_layout(title=f"Data not available for {selected_quantity}")
 
@@ -215,13 +213,9 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
         tech = tech_map[selected_quantity]
 
         try:
-            installed_capacity = float(ic_df.loc[
-                (ic_df['Technology'] == tech), selected_node
-            ].values[0])
+            installed_capacity = float(ic_df.loc[(ic_df['Technology'] == tech), selected_node].values[0])
         except (KeyError, IndexError, ValueError):
-            return go.Figure().update_layout(
-                title=f"No valid installed capacity for {selected_node} and {tech}"
-            )
+            return go.Figure().update_layout(title=f"No valid installed capacity for {selected_node} and {tech}")
 
         y = df[selected_node] * installed_capacity
 

@@ -9,7 +9,7 @@ in a simplified model of the Austrian electricity grid.
 2. Install dependencies using the provided `environment.yml` file.
 3. Run the application:
    ```bash
-   python main.py
+   python app.py
    
 ## Project Status
 Work in Progress

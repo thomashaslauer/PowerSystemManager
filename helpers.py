@@ -19,3 +19,9 @@ def get_dict(df, row):
     row_series = row_series.drop(labels='timestamp', errors='ignore')  # in case timestamp exists
     return {i: row_series[col] for i, col in enumerate(row_series.index)}
 
+def get_constraint(technology: str, df: pd.DataFrame):
+    first_col = df.columns[0]
+    matched_rows = df[df[first_col].str.contains(technology, na=False)]
+    if matched_rows.empty:
+        return []
+    return matched_rows.iloc[0].tolist()[1:]

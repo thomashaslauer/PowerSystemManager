@@ -46,9 +46,6 @@ node_locations = {
     105: (46.0569, 14.5058) # SLO
 }
 
-# Define the generation capacity of dispatchable power in MW
-max_controllable_gen = {i: c for i, c in enumerate([1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000])}
-
 # Define the initial storage level of power stores in MWh
 initial_storage = {i: c for i, c in enumerate([0, 0, 0, 0, 0, 0, 0, 0, 0])}
 max_storage = {i: c for i, c in enumerate([100, 100, 100, 100, 100, 100, 100, 100, 100])}
