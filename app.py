@@ -123,6 +123,9 @@ def detect_change(n_clicks, new_data, old_data):
         return dash.no_update, old_data, dash.no_update
 
     installed_capacity_df = pd.DataFrame(new_data)
+    cols_to_convert = installed_capacity_df.columns[1:] # Convert all entries except first column to float
+    installed_capacity_df[cols_to_convert] = installed_capacity_df[cols_to_convert].apply(pd.to_numeric)
+
     dataframes['installed_capacity'] = pd.DataFrame(new_data)
     result = datatypes.FlowResult(next_storage=grid.initial_storage)
     timeseries = []
