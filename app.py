@@ -25,8 +25,10 @@ quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_
 for t in range(const.HOURS_TOTAL):
     snapshot = datatypes.GridSnapshot(
         helpers.get_dict(dataframes['demand_nodes'], t),
-        helpers.get_dict(dataframes['wind_profile_nodes'], t),
-        helpers.get_dict(dataframes['PV_profile_nodes'], t),
+        helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
+                               helpers.get_constraint('Wind', dataframes['installed_capacity'])),
+        helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
+                               helpers.get_constraint('Solar', dataframes['installed_capacity'])),
         result.next_storage
     )
     result = sim.model_flow(snapshot, dataframes['installed_capacity'])
@@ -133,8 +135,10 @@ def detect_change(n_clicks, new_data, old_data):
     for t in range(const.HOURS_TOTAL):
         snapshot = datatypes.GridSnapshot(
             helpers.get_dict(dataframes['demand_nodes'], t),
-            helpers.get_dict(dataframes['wind_profile_nodes'], t),
-            helpers.get_dict(dataframes['PV_profile_nodes'], t),
+            helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
+                                   helpers.get_constraint('Wind', installed_capacity_df)),
+            helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
+                                   helpers.get_constraint('Solar', installed_capacity_df)),
             result.next_storage
         )
         result = sim.model_flow(snapshot, installed_capacity_df)

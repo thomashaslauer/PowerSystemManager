@@ -1,5 +1,6 @@
 import os
 import pandas as pd
+import grid_parameters as grid
 
 def variable_cost(fuel_cost, slope_var_cost, om_var_cost):
     cost = fuel_cost * slope_var_cost + om_var_cost     #calculates the variable cost of a (caloric) power plant
@@ -25,3 +26,9 @@ def get_constraint(technology: str, df: pd.DataFrame):
     if matched_rows.empty:
         return []
     return matched_rows.iloc[0].tolist()[1:]
+
+def get_generation(capacity_factor: dict, installed_capacity: dict) -> dict:
+    generation = {}
+    for node in capacity_factor:
+        generation[node] = capacity_factor[node] * installed_capacity[node]
+    return generation
