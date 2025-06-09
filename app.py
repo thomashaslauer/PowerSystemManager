@@ -19,7 +19,7 @@ initial_storage = grid.initial_storage
 initial_timeseries = []
 result = datatypes.FlowResult(next_storage=grid.initial_storage)
 
-nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
+nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
 
 for t in range(const.HOURS_TOTAL):

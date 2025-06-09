@@ -3,6 +3,7 @@ import pulp
 import grid_parameters as grid
 import datatypes
 import helpers
+import constants as const
 
 def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataFrame) -> datatypes.FlowResult:
     # processing the information from installed_capacity_df
@@ -32,6 +33,18 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     for (i, j) in edges:
         prob += net_flow[i, j] == flow[i, j] - flow[j, i], f"NetFlow_{i}_{j}"
 
+    # Virtual import/export constraint
+    transmission_cost = 1000  # €/MWh
+    cost_transmission = pulp.lpSum(
+        (flow[i, j] + flow[j, i]) * transmission_cost
+        for (i, j) in edges
+    )
+
+    cost_fossilgas = 0
+    cost_biomass = 0
+    cost_wind = 0
+    cost_runofriver = 0
+
     # Constraints
     for i in internal_nodes:
         # Max dispatchable generation
@@ -40,6 +53,12 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prob += gen_runofriver[i] <= max_runofriver_gen[i], f"MaxGen_RunOfRiver_{i}"
         prob += charge[i] <= max_pumpedstorage_gen[i], f"MaxCharge_{i}"
         prob += discharge[i] <= max_pumpedstorage_gen[i], f"MaxDischarge_{i}"
+
+        # Calculate cost
+        cost_fossilgas += helpers.variable_cost(const.FUELCOST_GAS, const.SLOPE_VAR_COST_GAS, const.OM_VAR_COST_GAS) * gen_fossil_gas[i]
+        cost_biomass += const.VAR_COST_BIOMASS * gen_biomass[i]
+        cost_wind += const.OM_VAR_COST_WIND * snapshot.gen_wind[i]
+        cost_runofriver += const.OM_VAR_COST_RUNOFRIVER * gen_runofriver[i]
 
         # Storage limits
         prev_level = snapshot.storage_level[i]
@@ -68,13 +87,8 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     for (i, j), cap in edges.items():
         prob += flow[i, j] <= cap, f"Cap_{i}_{j}"
 
-    # Objective: minimize total import/export
-    external_flows = [
-        flow[i, j] for (i, j) in flow if (i in internal_nodes and j in external_nodes)
-    ] + [
-        flow[i, j] for (i, j) in flow if (i in external_nodes and j in internal_nodes)
-    ]
-    prob += pulp.lpSum(external_flows)
+    # Objective: minimize total variable cost
+    prob += cost_fossilgas + cost_biomass + cost_wind + cost_runofriver + cost_transmission, "Minimize_Total_Cost"
 
     # Solve
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
