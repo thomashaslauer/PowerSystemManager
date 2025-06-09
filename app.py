@@ -20,7 +20,7 @@ initial_timeseries = []
 result = datatypes.FlowResult(next_storage=grid.initial_storage)
 
 nodes = ['Bgld', 'Ktn', 'NÖ', 'OÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
-quantities = ['demand', 'biomass', 'fossil_gas', 'runofriver', 'wind', 'solar']
+quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
 
 for t in range(const.HOURS_TOTAL):
     snapshot = datatypes.GridSnapshot(
@@ -34,7 +34,8 @@ for t in range(const.HOURS_TOTAL):
         't': t,
         'dispatch_gas': result.dispatch_gas,
         'dispatch_biomass': result.dispatch_biomass,
-        'dispatch_runofriver': result.dispatch_runofriver
+        'dispatch_runofriver': result.dispatch_runofriver,
+        'dispatch_pumpedstorage': result.next_storage
     })
 
 # App layout
@@ -142,7 +143,8 @@ def detect_change(n_clicks, new_data, old_data):
             't': t,
             'dispatch_gas': result.dispatch_gas,
             'dispatch_biomass': result.dispatch_biomass,
-            'dispatch_runofriver': result.dispatch_runofriver
+            'dispatch_runofriver': result.dispatch_runofriver,
+            'dispatch_pumpedstorage': result.next_storage
         })
 
     # Detect and report change
@@ -173,12 +175,13 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
         'solar': 'PV_profile_nodes',
         'fossil_gas': 'dispatch_gas',
         'biomass': 'dispatch_biomass',
-        'runofriver': 'dispatch_runofriver'
+        'hydro_run-of-river': 'dispatch_runofriver',
+        'hydro_pumped_storage': 'dispatch_pumpedstorage'
     }
     df_key = df_key_map.get(selected_quantity)
 
     # Handle dispatch separately
-    if selected_quantity in ['fossil_gas', 'biomass', 'runofriver']:
+    if selected_quantity in ['fossil_gas', 'biomass', 'hydro_run-of-river', 'hydro_pumped_storage']:
         dispatch_data = simulation_data
         if not dispatch_data:
             return go.Figure().update_layout(title="No simulation data available.")

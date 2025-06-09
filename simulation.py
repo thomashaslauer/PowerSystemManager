@@ -9,6 +9,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     max_fossilgas_gen = helpers.get_constraint('Fossil Gas', installed_capacity_df)
     max_biomass_gen = helpers.get_constraint('Biomass', installed_capacity_df)
     max_runofriver_gen = helpers.get_constraint('Hydro Run-of-river', installed_capacity_df)
+    max_pumpedstorage_gen = helpers.get_constraint('Hydro Pumped Storage', installed_capacity_df)
 
     # Sets and constants
     edges = grid.lines
@@ -37,10 +38,15 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prob += gen_fossil_gas[i] <= max_fossilgas_gen[i], f"MaxGen_FossilGas_{i}"
         prob += gen_biomass[i] <= max_biomass_gen[i], f"MaxGen_Biomass_{i}"
         prob += gen_runofriver[i] <= max_runofriver_gen[i], f"MaxGen_RunOfRiver_{i}"
+        prob += charge[i] <= max_pumpedstorage_gen[i], f"MaxCharge_{i}"
+        prob += discharge[i] <= max_pumpedstorage_gen[i], f"MaxDischarge_{i}"
 
         # Storage limits
-        prob += charge[i] <= grid.max_charge[i], f"MaxCharge_{i}"
-        prob += discharge[i] <= grid.max_discharge[i], f"MaxDischarge_{i}"
+        prev_level = snapshot.storage_level[i]
+        # Enforce storage never exceeds max storage capacity:
+        prob += (prev_level + charge[i] - discharge[i] <= grid.max_storage[i]), f"MaxStorage_{i}"
+        # Enforce storage never drops below zero:
+        prob += (prev_level + charge[i] - discharge[i] >= 0), f"MinStorage_{i}"
 
         # Power balance
         inflow = pulp.lpSum(net_flow[j, i] for (j, k) in net_flow if k == i)
@@ -85,7 +91,6 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     next_storage = {}
     for i in internal_nodes:
         prev = snapshot.storage_level[i]
-        new_level = prev + charge[i].varValue - discharge[i].varValue
-        next_storage[i] = max(0.0, min(grid.max_storage[i], new_level))
+        next_storage[i] = prev + charge[i].varValue - discharge[i].varValue
 
     return datatypes.FlowResult(dispatch_gas, dispatch_biomass, dispatch_runofriver, power_flows, next_storage)
