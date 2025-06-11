@@ -1,6 +1,5 @@
 import os
 import pandas as pd
-import grid_parameters as grid
 
 def variable_cost(fuel_cost, slope_var_cost, om_var_cost):
     cost = fuel_cost * slope_var_cost + om_var_cost     #calculates the variable cost of a (caloric) power plant
@@ -32,3 +31,16 @@ def get_generation(capacity_factor: dict, installed_capacity: dict) -> dict:
     for node in capacity_factor:
         generation[node] = capacity_factor[node] * installed_capacity[node]
     return generation
+
+def normalize_edge(key: tuple) -> tuple:
+    a, b = key
+    normalized_key = (min(a, b), max(a, b))
+    return normalized_key
+
+def update_utilization(old_utilization, flows):
+    new_utilization = old_utilization.copy()
+    for key, value in flows.items():
+        norm_key = normalize_edge(key)
+        if value > new_utilization.get(norm_key, float('-inf')):
+            new_utilization[norm_key] = value
+    return new_utilization

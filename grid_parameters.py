@@ -24,6 +24,7 @@ lines = {
     (6, 7): 2410, (6, 100): 3100, (6, 101): 1500, (6, 102): 1000,
     (7, 100): 1830, (7, 101): 2000
 }
+monodirectional_lines = lines.copy()
 # Add reverse direction for bidirectional flows
 lines.update({(j, i): cap for (i, j), cap in list(lines.items()) if (j, i) not in lines})
 

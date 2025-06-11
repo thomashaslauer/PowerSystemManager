@@ -21,7 +21,7 @@ result = datatypes.FlowResult(next_storage=grid.initial_storage)
 
 nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
-
+utilization = {k: 0 for k in grid.monodirectional_lines}
 for t in range(const.HOURS_TOTAL):
     snapshot = datatypes.GridSnapshot(
         helpers.get_dict(dataframes['demand_nodes'], t),
@@ -39,6 +39,7 @@ for t in range(const.HOURS_TOTAL):
         'dispatch_runofriver': result.dispatch_runofriver,
         'dispatch_pumpedstorage': result.next_storage
     })
+    utilization = helpers.update_utilization(utilization, result.flows)
 
 # App layout
 app.layout = html.Div([
@@ -132,6 +133,7 @@ def detect_change(n_clicks, new_data, old_data):
     dataframes['installed_capacity'] = pd.DataFrame(new_data)
     result = datatypes.FlowResult(next_storage=grid.initial_storage)
     timeseries = []
+    utilization = {k: 0 for k in grid.monodirectional_lines}
     for t in range(const.HOURS_TOTAL):
         snapshot = datatypes.GridSnapshot(
             helpers.get_dict(dataframes['demand_nodes'], t),
@@ -150,6 +152,8 @@ def detect_change(n_clicks, new_data, old_data):
             'dispatch_runofriver': result.dispatch_runofriver,
             'dispatch_pumpedstorage': result.next_storage
         })
+
+        utilization = helpers.update_utilization(utilization, result.flows)
 
     # Detect and report change
     for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
@@ -199,10 +203,18 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
 
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=f"{selected_quantity} dispatch"))
+        if selected_quantity == 'hydro_pumped_storage':
+            fig.update_layout(
+                title=f"{selected_quantity.replace('_', ' ').capitalize()} level at {selected_node}",
+                xaxis_title="Time in h",
+                yaxis_title="stored Energy in MWh",
+                template='plotly_white'
+            )
+            return fig
         fig.update_layout(
             title=f"{selected_quantity.replace('_', ' ').capitalize()} Dispatch at {selected_node}",
-            xaxis_title="Time",
-            yaxis_title="Power [MW]",
+            xaxis_title="Time in h",
+            yaxis_title="Power in MW",
             template='plotly_white'
         )
         return fig
@@ -233,8 +245,8 @@ def update_graph(selected_node, selected_quantity, table_data, simulation_data):
     fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=selected_node))
     fig.update_layout(
         title=f"{selected_quantity.capitalize()} at {selected_node}",
-        xaxis_title="Time",
-        yaxis_title=f"{selected_quantity.capitalize()} [MW]",
+        xaxis_title="Time in h",
+        yaxis_title=f"{selected_quantity.capitalize()} in MW",
         template='plotly_white'
     )
     return fig
