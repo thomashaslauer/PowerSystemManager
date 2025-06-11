@@ -40,6 +40,7 @@ for t in range(const.HOURS_TOTAL):
         'dispatch_pumpedstorage': result.next_storage
     })
     utilization = helpers.update_utilization(utilization, result.flows)
+relative_utilization = helpers.get_relative_utilization(utilization)
 
 # App layout
 app.layout = html.Div([
@@ -59,12 +60,11 @@ app.layout = html.Div([
                     for i in grid.internal_nodes
                     if i in grid.node_locations
                 ],
-                *[
-                    dl.Polyline(positions=[grid.node_locations[i], grid.node_locations[j]])
-                    for (i, j) in grid.lines
-                    if i in grid.internal_nodes and j in grid.internal_nodes
-                        and i in grid.node_locations and j in grid.node_locations
-                ]
+                dl.LayerGroup(id="lines-layer"),
+                dcc.Store(id="edge-util", data=[
+                    {"i": i, "j": j, "u": 0.0}
+                    for (i, j) in grid.monodirectional_lines
+                ])
             ], style={'height': '50%', 'width': '100%', 'background-color': '#6BA3A3'}),
             dbc.Container([
                 dash_table.DataTable(
@@ -115,6 +115,7 @@ app.layout = html.Div([
     Output('change-output', 'children'),
     Output('original-data', 'data'),
     Output('simulation-store', 'data'),
+    Output('edge-util', 'data'),
     Input('run-button', 'n_clicks'),
     State('editable-table', 'data'),
     State('original-data', 'data'),
@@ -122,10 +123,6 @@ app.layout = html.Div([
 )
 
 def detect_change(n_clicks, new_data, old_data):
-    # If nothing changed, do nothing
-    if new_data == old_data:
-        return dash.no_update, old_data, dash.no_update
-
     installed_capacity_df = pd.DataFrame(new_data)
     cols_to_convert = installed_capacity_df.columns[1:] # Convert all entries except first column to float
     installed_capacity_df[cols_to_convert] = installed_capacity_df[cols_to_convert].apply(pd.to_numeric)
@@ -154,6 +151,11 @@ def detect_change(n_clicks, new_data, old_data):
         })
 
         utilization = helpers.update_utilization(utilization, result.flows)
+    relative_utilization = helpers.get_relative_utilization(utilization)
+    edge_list = [
+        {"i": i, "j": j, "u": u}
+        for (i, j), u in relative_utilization.items()
+    ]
 
     # Detect and report change
     for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
@@ -162,10 +164,31 @@ def detect_change(n_clicks, new_data, old_data):
                 return (
                     f"Changed value in row {i}, column '{key}' from {old_row[key]} to {new_row[key]}",
                     new_data,
-                    timeseries
+                    timeseries,
+                    edge_list
                 )
 
-    return "No detectable changes", new_data, timeseries
+    return "No detectable changes", new_data, timeseries, edge_list
+
+@app.callback(
+    Output("lines-layer", "children"),
+    Input("edge-util", "data")
+)
+def redraw_lines(edge_list):
+    lines = []
+    for e in edge_list:
+        i, j, u = e["i"], e["j"], e["u"]
+        if i in grid.internal_nodes and j in grid.internal_nodes \
+           and i in grid.node_locations and j in grid.node_locations:
+            color = helpers.color_gradient(u)
+            lines.append(dl.Polyline(
+                id=f"{i}-{j}-{round(u, 4)}",
+                positions=[grid.node_locations[i], grid.node_locations[j]],
+                color=color,
+                weight=grid.lines[(i,j)] / 400,
+                children=[dl.Tooltip(html.Span([f"{grid.lines[(i,j)]} MW transmission capacity", html.Br(),
+                                                f"{round(u * 100)}% utilization"]))]))
+    return lines
 
 # CALLBACK: Update Graph
 @app.callback(

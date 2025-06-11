@@ -1,5 +1,6 @@
 import os
 import pandas as pd
+import grid_parameters as grid
 
 def variable_cost(fuel_cost, slope_var_cost, om_var_cost):
     cost = fuel_cost * slope_var_cost + om_var_cost     #calculates the variable cost of a (caloric) power plant
@@ -44,3 +45,14 @@ def update_utilization(old_utilization, flows):
         if value > new_utilization.get(norm_key, float('-inf')):
             new_utilization[norm_key] = value
     return new_utilization
+
+def get_relative_utilization(utilization):
+    relative_utilization = utilization.copy()
+    for key, value in relative_utilization.items():
+        relative_utilization[key] = value / grid.lines[key]
+    return relative_utilization
+
+def color_gradient(value):
+    r = int(255 * value)
+    g = int(255 * (1 - value))
+    return f'#{r:02x}{g:02x}00'
