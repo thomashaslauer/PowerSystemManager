@@ -1,5 +1,5 @@
 import dash
-from dash import html, dcc, Input, Output, State, callback, dash_table
+from dash import html, dcc, Input, Output, State, dash_table, no_update
 import dash_leaflet as dl
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
@@ -9,7 +9,6 @@ import grid_parameters as grid
 import helpers
 import datatypes
 import constants as const
-from Coding.datatypes import GridSnapshot
 
 # Initialize the Dash app
 app = dash.Dash(__name__, suppress_callback_exceptions=True)
@@ -113,6 +112,7 @@ app.layout = html.Div([
     ], style={'display': 'flex', 'gap': '10px', 'height': '90vh', 'flex-wrap': 'wrap'})
 ])
 
+
 # CALLBACK: Detect changes to the table & re-run simulation
 @app.callback(
     Output('change-output', 'children'),
@@ -127,7 +127,12 @@ app.layout = html.Div([
     prevent_initial_call=True
 )
 
-def detect_change(n_clicks, new_data, old_data):
+def trigger_model(n_clicks, new_data, old_data):
+    if helpers.no_change(new_data, old_data):
+        return "No detectable changes", no_update, no_update, no_update, no_update, no_update
+    elif not helpers.valid_input(new_data, dataframes['installed_capacity_max']):
+        return "Input invalid", no_update, no_update, no_update, no_update, no_update
+
     installed_capacity_df = pd.DataFrame(new_data)
     cols_to_convert = installed_capacity_df.columns[1:] # Convert all entries except first column to float
     installed_capacity_df[cols_to_convert] = installed_capacity_df[cols_to_convert].apply(pd.to_numeric)
@@ -169,20 +174,7 @@ def detect_change(n_clicks, new_data, old_data):
         for (i, j), u in relative_utilization.items()
     ]
 
-    # Detect and report change
-    for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
-        for key in new_row:
-            if new_row[key] != old_row[key]:
-                return (
-                    f"Changed value in row {i}, column '{key}' from {old_row[key]} to {new_row[key]}",
-                    new_data,
-                    timeseries,
-                    edge_list,
-                    cost,
-                    emission
-                )
-
-    return "No detectable changes", new_data, timeseries, edge_list, cost, emission
+    return None, new_data, timeseries, edge_list, cost, emission
 
 @app.callback(
     Output("lines-layer", "children"),

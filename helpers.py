@@ -39,6 +39,30 @@ def normalize_edge(key: tuple) -> tuple:
     normalized_key = (min(a, b), max(a, b))
     return normalized_key
 
+def no_change(new_data: list[dict], old_data: list[dict]):
+    for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
+        for key in new_row:
+            if new_row[key] != old_row[key]:
+                return False
+    return True
+
+def valid_input(data: list[dict], limit: pd.DataFrame):
+    limit = limit.to_dict(orient="records")
+    for i, (data_row, limit_row) in enumerate(zip(data, limit)):
+        for key in data_row:
+            if key == 'Technology':
+                continue
+            try:
+                val = float(data_row[key])
+                lim = float(limit_row[key])
+            except (ValueError, TypeError):
+                return False
+            if pd.isna(val):        # check if any entry is not a value
+                return False
+            if val > lim:           # check if any value exceeds its limit
+                return False
+    return True
+
 def get_investment_cost(installed_capacity: list[dict], df_cost: pd.DataFrame):
     cost = 0
     i = 1
