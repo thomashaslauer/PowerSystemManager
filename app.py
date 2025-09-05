@@ -9,6 +9,7 @@ import grid_parameters as grid
 import helpers
 import datatypes
 import constants as const
+from Coding.datatypes import GridSnapshot
 
 # Initialize the Dash app
 app = dash.Dash(__name__, suppress_callback_exceptions=True)
@@ -19,7 +20,6 @@ initial_storage = grid.initial_storage
 initial_timeseries = []
 result = datatypes.FlowResult(next_storage=grid.initial_storage)
 
-nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
 utilization = {k: 0 for k in grid.monodirectional_lines}
 for t in range(const.HOURS_TOTAL):
@@ -80,6 +80,9 @@ app.layout = html.Div([
                 dcc.Store(id='original-data', data=dataframes['installed_capacity'].to_dict('records'))
             ]),
             dbc.Button("Run Simulation", id="run-button", color="primary"),
+            dcc.Store(id="total-cost"),
+            dcc.Store(id="total-emission"),
+            html.Div(id='results-display')
         ], style={'flex': '1', 'min-width': '0', 'height': '90vh'}),
 
         # Right Section: Graph controls + Graph
@@ -88,7 +91,7 @@ app.layout = html.Div([
                 html.Label("Select Node"),
                 dcc.Dropdown(
                     id='node-dropdown',
-                    options=[{'label': node, 'value': node} for node in nodes],
+                    options=[{'label': node, 'value': node} for node in grid.nodes],
                     value='Bgld',
                     clearable=False
                 )
@@ -116,6 +119,8 @@ app.layout = html.Div([
     Output('original-data', 'data'),
     Output('simulation-store', 'data'),
     Output('edge-util', 'data'),
+    Output('total-cost', 'data'),
+    Output('total-emission', 'data'),
     Input('run-button', 'n_clicks'),
     State('editable-table', 'data'),
     State('original-data', 'data'),
@@ -130,6 +135,8 @@ def detect_change(n_clicks, new_data, old_data):
     dataframes['installed_capacity'] = pd.DataFrame(new_data)
     result = datatypes.FlowResult(next_storage=grid.initial_storage)
     timeseries = []
+    cost = helpers.get_investment_cost(new_data, dataframes['technology_cost']) # initialize total cost variable with investment cost of all technologies
+    emission = 0                                                        # initialize total emission with zero (no 'investment emission')
     utilization = {k: 0 for k in grid.monodirectional_lines}
     for t in range(const.HOURS_TOTAL):
         snapshot = datatypes.GridSnapshot(
@@ -150,6 +157,11 @@ def detect_change(n_clicks, new_data, old_data):
             'dispatch_pumpedstorage': result.next_storage
         })
 
+        cost = (cost + helpers.update_cost(result, dataframes['technology_cost'])
+                + helpers.nondispatchable_cost(snapshot.gen_solar, snapshot.gen_wind, dataframes['technology_cost']))
+        emission = (emission + helpers.update_emission(result, dataframes['technology_cost'])
+                    + helpers.nondispatchable_emission(snapshot.gen_solar, snapshot.gen_wind, dataframes['technology_cost']))
+
         utilization = helpers.update_utilization(utilization, result.flows)
     relative_utilization = helpers.get_relative_utilization(utilization)
     edge_list = [
@@ -165,10 +177,12 @@ def detect_change(n_clicks, new_data, old_data):
                     f"Changed value in row {i}, column '{key}' from {old_row[key]} to {new_row[key]}",
                     new_data,
                     timeseries,
-                    edge_list
+                    edge_list,
+                    cost,
+                    emission
                 )
 
-    return "No detectable changes", new_data, timeseries, edge_list
+    return "No detectable changes", new_data, timeseries, edge_list, cost, emission
 
 @app.callback(
     Output("lines-layer", "children"),
@@ -189,6 +203,18 @@ def redraw_lines(edge_list):
                 children=[dl.Tooltip(html.Span([f"{grid.lines[(i,j)]} MW transmission capacity", html.Br(),
                                                 f"{round(u * 100)}% utilization"]))]))
     return lines
+
+@app.callback(
+    Output("results-display", "children"),
+    Input('total-cost', 'data'),
+    Input('total-emission', 'data')
+)
+def update_results(cost, emission):
+    return [
+        html.Div([f"Total cost: {cost} Euro",
+                  html.Br(),
+                  f"Total emission: {emission} tCO2"])
+    ]
 
 # CALLBACK: Update Graph
 @app.callback(

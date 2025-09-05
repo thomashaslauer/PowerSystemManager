@@ -13,6 +13,8 @@ node_ids = {
     "W":    8
 }
 
+nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
+
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
     (0, 3): 5150, (0, 5): 1660, (0, 103): 3000,

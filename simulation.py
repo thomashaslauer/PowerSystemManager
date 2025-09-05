@@ -34,7 +34,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prob += net_flow[i, j] == flow[i, j] - flow[j, i], f"NetFlow_{i}_{j}"
 
     # Virtual import/export constraint
-    transmission_cost = 1000  # €/MWh
+    transmission_cost = 10000  # €/MWh
     cost_transmission = pulp.lpSum(
         (flow[i, j] + flow[j, i]) * transmission_cost
         for (i, j) in edges
@@ -55,7 +55,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prob += discharge[i] <= max_pumpedstorage_gen[i], f"MaxDischarge_{i}"
 
         # Calculate cost
-        cost_fossilgas += helpers.variable_cost(const.FUELCOST_GAS, const.SLOPE_VAR_COST_GAS, const.OM_VAR_COST_GAS) * gen_fossil_gas[i]
+        cost_fossilgas += helpers.variable_cost(const.FUELCOST_GAS, const.OM_VAR_COST_GAS, gen_fossil_gas[i])
         cost_biomass += const.VAR_COST_BIOMASS * gen_biomass[i]
         cost_wind += const.OM_VAR_COST_WIND * snapshot.gen_wind[i]
         cost_runofriver += const.OM_VAR_COST_RUNOFRIVER * gen_runofriver[i]
@@ -99,6 +99,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     dispatch_gas = {i: gen_fossil_gas[i].varValue for i in internal_nodes}
     dispatch_biomass = {i: gen_biomass[i].varValue for i in internal_nodes}
     dispatch_runofriver = {i: gen_runofriver[i].varValue for i in internal_nodes}
+    dispatch_pumpedstorage = {i: charge[i].varValue - discharge[i].varValue for i in internal_nodes}
     power_flows = {(i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue > 0}
 
     # Compute next storage level
@@ -107,4 +108,4 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prev = snapshot.storage_level[i]
         next_storage[i] = prev + charge[i].varValue - discharge[i].varValue
 
-    return datatypes.FlowResult(dispatch_gas, dispatch_biomass, dispatch_runofriver, power_flows, next_storage)
+    return datatypes.FlowResult(dispatch_gas, dispatch_biomass, dispatch_pumpedstorage, dispatch_runofriver, power_flows, next_storage)

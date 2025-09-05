@@ -1,9 +1,10 @@
 import os
 import pandas as pd
 import grid_parameters as grid
+from datatypes import *
 
-def variable_cost(fuel_cost, slope_var_cost, om_var_cost):
-    cost = fuel_cost * slope_var_cost + om_var_cost     #calculates the variable cost of a (caloric) power plant
+def variable_cost(fuel_cost, om_var_cost, production):
+    cost = (fuel_cost + om_var_cost) * production     #calculates the variable cost of a (caloric) power plant
     return cost
 
 def load_spreadsheets(folder_path):
@@ -37,6 +38,41 @@ def normalize_edge(key: tuple) -> tuple:
     a, b = key
     normalized_key = (min(a, b), max(a, b))
     return normalized_key
+
+def get_investment_cost(installed_capacity: list[dict], df_cost: pd.DataFrame):
+    cost = 0
+    i = 1
+    for row in installed_capacity:
+        tally = 0
+        for node in grid.nodes:
+            tally = tally + float(row[node])
+        cost = cost + tally * df_cost.loc[i, 'investment cost']
+        i = i + 1
+    return cost
+
+def update_cost(result: FlowResult, df_cost: pd.DataFrame):
+    cost = (variable_cost(df_cost.loc[1, 'fuel cost'], df_cost.loc[1, 'operation and maintenance cost'], sum(result.dispatch_biomass.values()))
+            + variable_cost(df_cost.loc[2, 'fuel cost'], df_cost.loc[2, 'operation and maintenance cost'], sum(result.dispatch_gas.values()))
+            + variable_cost(df_cost.loc[3, 'fuel cost'], df_cost.loc[3, 'operation and maintenance cost'], sum(result.dispatch_pumpedstorage.values()))
+            + variable_cost(df_cost.loc[4, 'fuel cost'], df_cost.loc[4, 'operation and maintenance cost'], sum(result.dispatch_runofriver.values())))
+    return cost
+
+def update_emission(result: FlowResult, df_cost: pd.DataFrame):
+    emission = (df_cost.loc[1, 'variable emission'] * sum(result.dispatch_biomass.values())
+                    + df_cost.loc[2, 'variable emission'] * sum(result.dispatch_gas.values())
+                    + df_cost.loc[3, 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
+                    + df_cost.loc[4, 'variable emission'] * sum(result.dispatch_runofriver.values()))
+    return emission
+
+def nondispatchable_cost(gen_solar: dict, gen_wind: dict, df_cost: pd.DataFrame):
+    cost = (variable_cost(df_cost.loc[5, 'fuel cost'], df_cost.loc[5, 'operation and maintenance cost'], sum(gen_solar.values()))
+            + variable_cost(df_cost.loc[6, 'fuel cost'], df_cost.loc[6, 'operation and maintenance cost'], sum(gen_wind.values())))
+    return cost
+
+def nondispatchable_emission(gen_solar: dict, gen_wind: dict, df_cost: pd.DataFrame):
+    emission = (df_cost.loc[5, 'variable emission'] * sum(gen_solar.values())
+                + df_cost.loc[6, 'variable emission'] * sum(gen_wind.values()))
+    return emission
 
 def update_utilization(old_utilization, flows):
     new_utilization = old_utilization.copy()
