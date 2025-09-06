@@ -15,6 +15,8 @@ node_ids = {
 
 nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 
+quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
+
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
     (0, 3): 5150, (0, 5): 1660, (0, 103): 3000,

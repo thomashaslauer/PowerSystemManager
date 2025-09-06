@@ -15,31 +15,6 @@ app = dash.Dash(__name__, suppress_callback_exceptions=True)
 
 # Load initial data
 dataframes = helpers.load_spreadsheets('spreadsheets')
-initial_storage = grid.initial_storage
-initial_timeseries = []
-result = datatypes.FlowResult(next_storage=grid.initial_storage)
-
-quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
-utilization = {k: 0 for k in grid.monodirectional_lines}
-for t in range(const.HOURS_TOTAL):
-    snapshot = datatypes.GridSnapshot(
-        helpers.get_dict(dataframes['demand_nodes'], t),
-        helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
-                               helpers.get_constraint('Wind', dataframes['installed_capacity'])),
-        helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
-                               helpers.get_constraint('Solar', dataframes['installed_capacity'])),
-        result.next_storage
-    )
-    result = sim.model_flow(snapshot, dataframes['installed_capacity'])
-    initial_timeseries.append({
-        't': t,
-        'dispatch_gas': result.dispatch_gas,
-        'dispatch_biomass': result.dispatch_biomass,
-        'dispatch_runofriver': result.dispatch_runofriver,
-        'dispatch_pumpedstorage': result.next_storage
-    })
-    utilization = helpers.update_utilization(utilization, result.flows)
-relative_utilization = helpers.get_relative_utilization(utilization)
 
 # App layout
 app.layout = html.Div([
@@ -99,19 +74,18 @@ app.layout = html.Div([
                 html.Label("Select Quantity"),
                 dcc.Dropdown(
                     id='quantity-dropdown',
-                    options=[{'label': q.replace('_', ' ').capitalize(), 'value': q} for q in quantities],
+                    options=[{'label': q.replace('_', ' ').capitalize(), 'value': q} for q in grid.quantities],
                     value='demand',
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
-            dcc.Store(id='simulation-store', data=initial_timeseries),
+            dcc.Store(id='simulation-store'), #data=initial_timeseries),
             dcc.Graph(id='simulation-graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
         ], style={'flex': '1', 'min-width': '0', 'height': '90vh', 'margin-top': '0px'})
     ], style={'display': 'flex', 'gap': '10px', 'height': '90vh', 'flex-wrap': 'wrap'})
 ])
-
 
 # CALLBACK: Detect changes to the table & re-run simulation
 @app.callback(
@@ -123,12 +97,11 @@ app.layout = html.Div([
     Output('total-emission', 'data'),
     Input('run-button', 'n_clicks'),
     State('editable-table', 'data'),
-    State('original-data', 'data'),
-    prevent_initial_call=True
+    State('original-data', 'data')
 )
 
 def trigger_model(n_clicks, new_data, old_data):
-    if helpers.no_change(new_data, old_data):
+    if helpers.no_change(new_data, old_data) and n_clicks:      # check if any change has occurred, not on initial execution
         return "No detectable changes", no_update, no_update, no_update, no_update, no_update
     elif not helpers.valid_input(new_data, dataframes['installed_capacity_max']):
         return "Input invalid", no_update, no_update, no_update, no_update, no_update
@@ -201,11 +174,11 @@ def redraw_lines(edge_list):
     Input('total-cost', 'data'),
     Input('total-emission', 'data')
 )
-def update_results(cost, emission):
+def update_results(cost_result, emission_result):
     return [
-        html.Div([f"Total cost: {cost} Euro",
+        html.Div([f"Total cost: {cost_result} Euro",
                   html.Br(),
-                  f"Total emission: {emission} tCO2"])
+                  f"Total emission: {emission_result} tCO2"])
     ]
 
 # CALLBACK: Update Graph
