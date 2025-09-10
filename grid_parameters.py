@@ -13,6 +13,15 @@ node_ids = {
     "W":    8
 }
 
+technology_ids = {
+    'biomass': 1,
+    'fossil_gas': 2,
+    'pumped_storage': 3,
+    'run_of_river': 4,
+    'solar': 5,
+    'wind': 6
+}
+
 nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 
 quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']

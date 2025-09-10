@@ -1,15 +1,6 @@
 # Stores constants that can be imported into any file within the project
-INVESTCOST_GAS = 41818.7797             # Euro/MW/year
-INVESTCOST_WIND = 72641.8015            # Euro/MW/year
-INVESTCOST_SOLAR = 84467.2111           # Euro/MW/year
-FUELCOST_GAS = 54                       # Euro/MWh
-VAR_COST_BIOMASS = 20                   # Euro/MWh
-OM_VAR_COST_GAS = 3.8                   # Euro/MWh     operation and maintenance cost
-OM_VAR_COST_WIND = 2                    # Euro/MWh
-OM_VAR_COST_RUNOFRIVER = 3              # Euro/MWh
-CO2_EMISSIONS_GAS = 0.181               # tCO2/MWh
-CO2_EMISSIONS_WIND = 0.013              # tCO2/MWh
-CO2_EMISSIONS_SOLAR = 0.031             # tCO2/MWh
-HOURS_TOTAL = 168                       # Total length of simulation in hours
+HOURS_TOTAL = 168                       # Total length of model in hours
 CENTER_COORDINATES = [47.6964, 13.3458] # Coordinates of the geographical center of Austria
 ZOOM = 7.25                             # Zoom value for map initialization
+EDGE_WEIGHT = 1/400                     # Factor for displaying edge thickness in relation to transmission capacity in 1/MW
+IMPORT_FEE = 10000                      # Imaginary fee for import and export of power for minimizing it in solver in €/MW

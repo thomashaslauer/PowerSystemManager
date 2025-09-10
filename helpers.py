@@ -3,17 +3,6 @@ import pandas as pd
 import grid_parameters as grid
 from datatypes import *
 
-def variable_cost(fuel_cost: float, om_var_cost: float, production: float) -> float:
-    """
-    Calculates variable cost of energy generation.
-    :param fuel_cost: fuel cost of energy generation in €/MWh
-    :param om_var_cost: operation and maintenance cost of power plant in €/MWh
-    :param production: volume of generated electrical energy in MWh
-    :return: variable cost of electrical energy generation in €
-    """
-    cost = (fuel_cost + om_var_cost) * production
-    return cost
-
 def load_spreadsheets(folder_path: str) -> dict[str, pd.DataFrame]:
     """
     Loads all spreadsheet files from a folder as pandas dataframes.
@@ -27,6 +16,21 @@ def load_spreadsheets(folder_path: str) -> dict[str, pd.DataFrame]:
             df_name = os.path.splitext(file)[0]
             dataframes[df_name] = pd.read_excel(full_path)
     return dataframes
+
+
+from app import dataframes
+df_cost = dataframes['technology_cost']
+
+def variable_cost(fuel_cost: float, om_var_cost: float, production: float) -> float:
+    """
+    Calculates variable cost of energy generation.
+    :param fuel_cost: fuel cost of energy generation in €/MWh
+    :param om_var_cost: operation and maintenance cost of power plant in €/MWh
+    :param production: volume of generated electrical energy in MWh
+    :return: variable cost of electrical energy generation in €
+    """
+    cost = (fuel_cost + om_var_cost) * production
+    return cost
 
 def get_dict(df: pd.DataFrame, row: int) -> dict:
     """
@@ -114,11 +118,10 @@ def valid_input(data: list[dict], limit: pd.DataFrame) -> bool:
                 return False
     return True
 
-def get_investment_cost(installed_capacity: list[dict], df_cost: pd.DataFrame) -> float:
+def get_investment_cost(installed_capacity: list[dict]) -> float:
     """
-    Calculates the total investment cost of a collection of power plants from installed capacities and cost metrics.
+    Calculates the total investment cost of a collection of power plants from installed capacities.
     :param installed_capacity: [{col_id -> row value},...]
-    :param df_cost: dataframe containing power plant cost metrics
     :return: investment cost in €
     """
     cost = 0
@@ -127,58 +130,66 @@ def get_investment_cost(installed_capacity: list[dict], df_cost: pd.DataFrame) -
         tally = 0
         for node in grid.nodes:
             tally = tally + float(row[node])
-        cost = cost + tally * df_cost.loc[i, 'investment cost']
+        cost += tally * df_cost.loc[i, 'investment cost']
         i = i + 1
     return cost
 
-def update_cost(result: FlowResult, df_cost: pd.DataFrame) -> float:
+def update_cost(result: FlowResult) -> float:
     """
-    Calculates variable cost of current hour power dispatch from FlowResult and cost metrics.
+    Calculates variable cost of current hour power dispatch from FlowResult.
     :param result: single‐time‐step snapshot of grid simulation results
-    :param df_cost: dataframe containing power plant cost metrics
     :return: variable cost of power dispatch for current hour in €
     """
-    cost = (variable_cost(df_cost.loc[1, 'fuel cost'], df_cost.loc[1, 'operation and maintenance cost'], sum(result.dispatch_biomass.values()))
-            + variable_cost(df_cost.loc[2, 'fuel cost'], df_cost.loc[2, 'operation and maintenance cost'], sum(result.dispatch_gas.values()))
-            + variable_cost(df_cost.loc[3, 'fuel cost'], df_cost.loc[3, 'operation and maintenance cost'], sum(result.dispatch_pumpedstorage.values()))
-            + variable_cost(df_cost.loc[4, 'fuel cost'], df_cost.loc[4, 'operation and maintenance cost'], sum(result.dispatch_runofriver.values())))
+    cost = (variable_cost(df_cost.loc[grid.technology_ids['biomass'], 'fuel cost'],
+                          df_cost.loc[grid.technology_ids['biomass'], 'operation and maintenance cost'],
+                          sum(result.dispatch_biomass.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['fossil_gas'], 'fuel cost'],
+                            df_cost.loc[grid.technology_ids['fossil_gas'], 'operation and maintenance cost'],
+                            sum(result.dispatch_gas.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['pumped_storage'], 'fuel cost'],
+                            df_cost.loc[grid.technology_ids['pumped_storage'], 'operation and maintenance cost'],
+                            sum(result.dispatch_pumpedstorage.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['run_of_river'], 'fuel cost'],
+                            df_cost.loc[grid.technology_ids['run_of_river'], 'operation and maintenance cost'],
+                            sum(result.dispatch_runofriver.values())))
     return cost
 
-def update_emission(result: FlowResult, df_cost: pd.DataFrame) -> float:
+def update_emission(result: FlowResult) -> float:
     """
-    Calculates CO2 emission for current power dispatch from FlowResult and cost metrics.
+    Calculates CO2 emission for current power dispatch from FlowResult.
     :param result: single‐time‐step snapshot of grid simulation results
-    :param df_cost: dataframe containing power plant cost metrics
     :return: CO2 emission for current hour in tCO2 from power dispatch
     """
-    emission = (df_cost.loc[1, 'variable emission'] * sum(result.dispatch_biomass.values())
-                    + df_cost.loc[2, 'variable emission'] * sum(result.dispatch_gas.values())
-                    + df_cost.loc[3, 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
-                    + df_cost.loc[4, 'variable emission'] * sum(result.dispatch_runofriver.values()))
+    emission = (df_cost.loc[grid.technology_ids['biomass'], 'variable emission'] * sum(result.dispatch_biomass.values())
+                    + df_cost.loc[grid.technology_ids['fossil_gas'], 'variable emission'] * sum(result.dispatch_gas.values())
+                    + df_cost.loc[grid.technology_ids['pumped_storage'], 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
+                    + df_cost.loc[grid.technology_ids['run_of_river'], 'variable emission'] * sum(result.dispatch_runofriver.values()))
     return emission
 
-def nondispatchable_cost(gen_solar: dict[int, float], gen_wind: dict[int, float], df_cost: pd.DataFrame) -> float:
+def nondispatchable_cost(gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
     """
     Calculates variable cost from solar and wind power generation.
     :param gen_solar: {node_id -> capacity factor}
     :param gen_wind: {node_id -> capacity factor}
-    :param df_cost: dataframe containing power plant cost metrics
     :return: variable cost in €
     """
-    cost = (variable_cost(df_cost.loc[5, 'fuel cost'], df_cost.loc[5, 'operation and maintenance cost'], sum(gen_solar.values()))
-            + variable_cost(df_cost.loc[6, 'fuel cost'], df_cost.loc[6, 'operation and maintenance cost'], sum(gen_wind.values())))
+    cost = (variable_cost(df_cost.loc[grid.technology_ids['solar'],'fuel cost'],
+                          df_cost.loc[grid.technology_ids['solar'], 'operation and maintenance cost'],
+                          sum(gen_solar.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['wind'], 'fuel cost'],
+                            df_cost.loc[grid.technology_ids['wind'], 'operation and maintenance cost'],
+                            sum(gen_wind.values())))
     return cost
 
-def nondispatchable_emission(gen_solar: dict[int, float], gen_wind: dict[int, float], df_cost: pd.DataFrame) -> float:
+def nondispatchable_emission(gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
     """
     Calculates variable CO2 emission from solar and wind power generation.
     :param gen_solar: {node_id -> capacity factor}
     :param gen_wind: {node_id -> capacity factor}
-    :param df_cost: dataframe containing power plant cost metrics
     :return: variable CO2 emission in tCO2
     """
-    emission = (df_cost.loc[5, 'variable emission'] * sum(gen_solar.values())
-                + df_cost.loc[6, 'variable emission'] * sum(gen_wind.values()))
+    emission = (df_cost.loc[grid.technology_ids['solar'], 'variable emission'] * sum(gen_solar.values())
+                + df_cost.loc[grid.technology_ids['wind'], 'variable emission'] * sum(gen_wind.values()))
     return emission
 
 def update_utilization(old_utilization: dict[tuple, float], flows: dict[tuple, float]) -> dict[tuple, float]:
