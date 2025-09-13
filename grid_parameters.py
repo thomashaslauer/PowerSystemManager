@@ -13,6 +13,18 @@ node_ids = {
     "W":    8
 }
 
+node_map = {
+    0: "Bgld",
+    1: "Ktn",
+    2: "OÖ",
+    3: "NÖ",
+    4: "Sbg",
+    5: "Stmk",
+    6: "T",
+    7: "Vbg",
+    8: "W"
+}
+
 technology_ids = {
     'biomass': 1,
     'fossil_gas': 2,
@@ -24,7 +36,7 @@ technology_ids = {
 
 nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
 
-quantities = ['demand', 'biomass', 'fossil_gas', 'hydro_pumped_storage', 'hydro_run-of-river', 'solar', 'wind']
+quantities = ['Demand', 'Stacked Plot', 'Biomass', 'Fossil Gas', 'Hydro Pumped Storage', 'Hydro Run-of-River', 'Solar', 'Wind']
 
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
@@ -62,4 +74,20 @@ node_locations = {
 
 # Define the initial and max storage level of pumped storage in MWh
 initial_storage = {i: c for i, c in enumerate([0, 0, 0, 0, 0, 0, 0, 0, 0])}
-max_storage = {i: c for i, c in enumerate([100, 100, 100, 100, 100, 100, 100, 100, 100])}
+max_storage = {i: c for i, c in enumerate([1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000])}
+
+cdm = {
+    'Fossil Gas': f'#BFBFBF',
+    'Biomass': f'#C6463B',
+    'Hydro Run-of-River': f'#00B0F0',
+    'Hydro Pumped Storage': f'#3B5A70',
+    'Wind': f'#92D050',
+    'Solar': f'#FFC000'
+       }
+
+labels = {
+    't': 'Time in h',
+    'value': 'Power in MW',
+    'tech': 'Technology',
+    'idx': 'Node'
+       }

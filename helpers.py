@@ -1,6 +1,8 @@
 import os
 import pandas as pd
 import grid_parameters as grid
+import plotly.express as px
+import plotly.graph_objects as go
 from datatypes import *
 
 def load_spreadsheets(folder_path: str) -> dict[str, pd.DataFrame]:
@@ -191,6 +193,76 @@ def nondispatchable_emission(gen_solar: dict[int, float], gen_wind: dict[int, fl
     emission = (df_cost.loc[grid.technology_ids['solar'], 'variable emission'] * sum(gen_solar.values())
                 + df_cost.loc[grid.technology_ids['wind'], 'variable emission'] * sum(gen_wind.values()))
     return emission
+
+def flatten_timeseries(timeseries: pd.DataFrame) -> pd.DataFrame:
+    """
+    Takes the specific and oddly formatted dataframe timeseries.
+    Returns a long/tidy dataframe
+    :param timeseries: dataframe
+    :return: long/tidy dataframe
+    """
+    rows = []
+    for entry in timeseries:
+        t = entry["t"]
+        for tech, series in entry.items():
+            if tech == "t":
+                continue
+            for idx, val in series.items():
+                idx = int(idx)
+                label = grid.node_map.get(idx, str(idx))
+                rows.append({"t": t, "tech": tech, "idx": label, "value": val})
+    return pd.DataFrame(rows)
+
+def stacked_plot(df: pd.DataFrame):
+    """
+    Takes a long/tidy dataframe and returns a plotly stacked area plot.
+    :param df: long/tidy dataframe
+    :return: fig
+    """
+    fig = px.area(
+        df,
+        x="t",
+        y="value",
+        color="tech",
+        line_group="idx",
+        color_discrete_map=grid.cdm,
+        labels=grid.labels
+    )
+    return fig
+
+def plot(node: str, quantity: str, long_df: str):
+    """
+    Takes the selected node and quantity and a long/tidy dataframe.
+    Returns a plot of selected quantity at selected node in form of a dash plotly graph object.
+    :param node: selected node
+    :param quantity: selected quantity
+    :param long_df: long/tidy dataframe
+    :return: fig
+    """
+    fig = go.Figure()
+    if quantity == 'Demand':
+        df = dataframes['demand_nodes']
+        fig.add_trace(
+            go.Scatter(
+                x=df["timestamp"],
+                y=df[node],
+                mode="lines"
+            )
+        )
+    else:
+        df = long_df[(long_df["tech"] == quantity) & (long_df["idx"] == node)]
+        fig.add_trace(
+            go.Scatter(
+                x=df["t"],
+                y=df["value"],
+                mode="lines"
+            )
+        )
+    fig.update_layout(
+        xaxis_title="Time in h",
+        yaxis_title="Power in MW"
+    )
+    return fig
 
 def update_utilization(old_utilization: dict[tuple, float], flows: dict[tuple, float]) -> dict[tuple, float]:
     """

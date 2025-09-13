@@ -75,7 +75,7 @@ app.layout = html.Div([
                 dcc.Dropdown(
                     id='quantity-dropdown',
                     options=[{'label': q.replace('_', ' ').capitalize(), 'value': q} for q in grid.quantities],
-                    value='demand',
+                    value='Stacked Plot',
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
@@ -131,22 +131,26 @@ def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> 
     emission = 0                                                        # initialize total emission with zero (no 'investment emission')
     utilization = {k: 0 for k in grid.monodirectional_lines}
     for t in range(const.HOURS_TOTAL):
+        wind_generation = helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
+                                   helpers.get_constraint('Wind', installed_capacity_df))
+        solar_generation = helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
+                                   helpers.get_constraint('Solar', installed_capacity_df))
         snapshot = datatypes.GridSnapshot(
             helpers.get_dict(dataframes['demand_nodes'], t),
-            helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
-                                   helpers.get_constraint('Wind', installed_capacity_df)),
-            helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
-                                   helpers.get_constraint('Solar', installed_capacity_df)),
+            wind_generation,
+            solar_generation,
             result.next_storage
         )
         result = model.model_flow(snapshot, installed_capacity_df)
 
         timeseries.append({
             't': t,
-            'dispatch_gas': result.dispatch_gas,
-            'dispatch_biomass': result.dispatch_biomass,
-            'dispatch_runofriver': result.dispatch_runofriver,
-            'dispatch_pumpedstorage': result.next_storage
+            'Biomass': result.dispatch_biomass,
+            'Fossil Gas': result.dispatch_gas,
+            'Hydro Pumped Storage': result.dispatch_pumpedstorage,
+            'Hydro Run-of-River': result.dispatch_runofriver,
+            'Solar': solar_generation,
+            'Wind': wind_generation
         })
 
         cost += (helpers.update_cost(result)
@@ -213,85 +217,24 @@ def update_results(cost_result: float, emission_result: float) -> list:
     Output('simulation-graph', 'figure'),
     Input('node-dropdown', 'value'),
     Input('quantity-dropdown', 'value'),
-    Input('editable-table', 'data'),
     Input('simulation-store', 'data')
 )
-def update_graph(selected_node: str, selected_quantity: str, table_data: list[dict], solver_data: pd.DataFrame):
+def update_graph(selected_node: str, selected_quantity: str, solver_data: pd.DataFrame):
     """
-    Takes the selected node and quantity to display from drop-down selection, installed capacity data and solver data.
+    Takes the selected node and quantity to display from drop-down selection and solver data.
     Returns a figure in form of a dash plotly graph object to display selection.
     :param selected_node: node_id
     :param selected_quantity: quantity
-    :param table_data: [{col_id -> row value},...]
     :param solver_data: dataframe containing solver data
     :return: go.Figure()
     """
-    df_key_map = {
-        'demand': 'demand_nodes',
-        'wind': 'wind_profile_nodes',
-        'solar': 'PV_profile_nodes',
-        'fossil_gas': 'dispatch_gas',
-        'biomass': 'dispatch_biomass',
-        'hydro_run-of-river': 'dispatch_runofriver',
-        'hydro_pumped_storage': 'dispatch_pumpedstorage'
-    }
-    df_key = df_key_map.get(selected_quantity)
+    long_df = helpers.flatten_timeseries(solver_data)
 
-    # Handle dispatch separately
-    if selected_quantity in ['fossil_gas', 'biomass', 'hydro_run-of-river', 'hydro_pumped_storage']:
-        dispatch_data = solver_data
-        if not dispatch_data:
-            return go.Figure().update_layout(title="No simulation data available.")
-
-        if not hasattr(grid, "node_ids") or selected_node not in grid.node_ids:
-            return go.Figure().update_layout(title=f"Node ID for {selected_node} not found.")
-
-        node_id = str(grid.node_ids[selected_node])
-        x = [entry['t'] for entry in dispatch_data]
-        y = [entry[df_key].get(node_id, 0.0) for entry in dispatch_data]
-
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=f"{selected_quantity} dispatch"))
-        if selected_quantity == 'hydro_pumped_storage':
-            fig.update_layout(
-                title=f"{selected_quantity.replace('_', ' ').capitalize()} level at {selected_node}",
-                xaxis_title="Time in h",
-                yaxis_title="stored Energy in MWh",
-                template='plotly_white'
-            )
-            return fig
-        fig.update_layout(
-            title=f"{selected_quantity.replace('_', ' ').capitalize()} Dispatch at {selected_node}",
-            xaxis_title="Time in h",
-            yaxis_title="Power in MW",
-            template='plotly_white'
-        )
-        return fig
-
-    # For non-dispatch: load from static dataframes
-    if df_key not in dataframes:
-        return go.Figure().update_layout(title=f"Data not available for {selected_quantity}")
-
-    df = dataframes[df_key]
-    x = df['timestamp'] if 'timestamp' in df.columns else df.index
-
-    if selected_quantity == 'demand':
-        y = df[selected_node]
-
+    # stacked plot
+    if selected_quantity == 'Stacked Plot':
+        return helpers.stacked_plot(long_df)
     else:
-        ic_df = pd.DataFrame(table_data)
-        installed_capacity = float(ic_df.loc[(ic_df['Technology'] == selected_quantity.capitalize()), selected_node].values[0])
-        y = df[selected_node] * installed_capacity
-
-    fig = go.Figure()
-    fig.add_trace(go.Scatter(x=x, y=y, mode='lines', name=selected_node))
-    fig.update_layout(
-        title=f"{selected_quantity.capitalize()} at {selected_node}",
-        xaxis_title="Time in h",
-        yaxis_title=f"{selected_quantity.capitalize()} in MW",
-        template='plotly_white'
-    )
-    return fig
+        return helpers.plot(selected_node, selected_quantity, long_df)
 
 if __name__ == '__main__':
     app.run(debug=True)
