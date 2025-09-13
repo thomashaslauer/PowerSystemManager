@@ -71,6 +71,22 @@ def get_generation(capacity_factor: dict[int, float], installed_capacity: dict[i
         generation[node] = capacity_factor[node] * installed_capacity[node]
     return generation
 
+def get_imports(flows: dict) -> dict:
+    """
+    Takes a dict with tuples as keys.
+    Returns a dict with just the entries of which one value of the key tuple is >= 100,
+    the returned dict has as key the remaining value of the original 2-tuple key.
+    :param flows: dict with 2-tuple key
+    :return: {node_id -> imports}
+    """
+    result = {}
+    for key, value in flows.items():
+        if key[0] >= 100:
+            result[key[1]] = value
+        elif key[1] >= 100:
+            result[key[0]] = value
+    return result
+
 def normalize_edge(key: tuple) -> tuple:
     """
     Takes a tuple.
@@ -136,10 +152,12 @@ def get_investment_cost(installed_capacity: list[dict]) -> float:
         i = i + 1
     return cost
 
-def update_cost(result: FlowResult) -> float:
+def update_cost(result: FlowResult, gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
     """
-    Calculates variable cost of current hour power dispatch from FlowResult.
+    Calculates variable cost of current hour power dispatch from FlowResult and solar and wind power generation.
     :param result: single‐time‐step snapshot of grid simulation results
+    :param gen_solar: {node_id -> capacity factor}
+    :param gen_wind: {node_id -> capacity factor}
     :return: variable cost of power dispatch for current hour in €
     """
     cost = (variable_cost(df_cost.loc[grid.technology_ids['biomass'], 'fuel cost'],
@@ -153,45 +171,33 @@ def update_cost(result: FlowResult) -> float:
                             sum(result.dispatch_pumpedstorage.values()))
             + variable_cost(df_cost.loc[grid.technology_ids['run_of_river'], 'fuel cost'],
                             df_cost.loc[grid.technology_ids['run_of_river'], 'operation and maintenance cost'],
-                            sum(result.dispatch_runofriver.values())))
-    return cost
-
-def update_emission(result: FlowResult) -> float:
-    """
-    Calculates CO2 emission for current power dispatch from FlowResult.
-    :param result: single‐time‐step snapshot of grid simulation results
-    :return: CO2 emission for current hour in tCO2 from power dispatch
-    """
-    emission = (df_cost.loc[grid.technology_ids['biomass'], 'variable emission'] * sum(result.dispatch_biomass.values())
-                    + df_cost.loc[grid.technology_ids['fossil_gas'], 'variable emission'] * sum(result.dispatch_gas.values())
-                    + df_cost.loc[grid.technology_ids['pumped_storage'], 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
-                    + df_cost.loc[grid.technology_ids['run_of_river'], 'variable emission'] * sum(result.dispatch_runofriver.values()))
-    return emission
-
-def nondispatchable_cost(gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
-    """
-    Calculates variable cost from solar and wind power generation.
-    :param gen_solar: {node_id -> capacity factor}
-    :param gen_wind: {node_id -> capacity factor}
-    :return: variable cost in €
-    """
-    cost = (variable_cost(df_cost.loc[grid.technology_ids['solar'],'fuel cost'],
+                            sum(result.dispatch_runofriver.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['solar'], 'fuel cost'],
                           df_cost.loc[grid.technology_ids['solar'], 'operation and maintenance cost'],
                           sum(gen_solar.values()))
             + variable_cost(df_cost.loc[grid.technology_ids['wind'], 'fuel cost'],
                             df_cost.loc[grid.technology_ids['wind'], 'operation and maintenance cost'],
-                            sum(gen_wind.values())))
+                            sum(gen_wind.values()))
+            + variable_cost(df_cost.loc[grid.technology_ids['wind']+1, 'fuel cost'],
+                            df_cost.loc[grid.technology_ids['wind']+1, 'operation and maintenance cost'],
+                            sum(get_imports(result.flows).values())))
     return cost
 
-def nondispatchable_emission(gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
+def update_emission(result: FlowResult, gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
     """
-    Calculates variable CO2 emission from solar and wind power generation.
+    Calculates CO2 emission for current power dispatch from FlowResult and solar and wind power generation.
+    :param result: single‐time‐step snapshot of grid simulation results
     :param gen_solar: {node_id -> capacity factor}
     :param gen_wind: {node_id -> capacity factor}
-    :return: variable CO2 emission in tCO2
+    :return: CO2 emission for current hour in tCO2 from power dispatch
     """
-    emission = (df_cost.loc[grid.technology_ids['solar'], 'variable emission'] * sum(gen_solar.values())
-                + df_cost.loc[grid.technology_ids['wind'], 'variable emission'] * sum(gen_wind.values()))
+    emission = (df_cost.loc[grid.technology_ids['biomass'], 'variable emission'] * sum(result.dispatch_biomass.values())
+                + df_cost.loc[grid.technology_ids['fossil_gas'], 'variable emission'] * sum(result.dispatch_gas.values())
+                + df_cost.loc[grid.technology_ids['pumped_storage'], 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
+                + df_cost.loc[grid.technology_ids['run_of_river'], 'variable emission'] * sum(result.dispatch_runofriver.values())
+                + df_cost.loc[grid.technology_ids['solar'], 'variable emission'] * sum(gen_solar.values())
+                + df_cost.loc[grid.technology_ids['wind'], 'variable emission'] * sum(gen_wind.values())
+                + df_cost.loc[grid.technology_ids['wind']+1, 'variable emission'] * sum(get_imports(result.flows).values()))
     return emission
 
 def flatten_timeseries(timeseries: pd.DataFrame) -> pd.DataFrame:
@@ -230,7 +236,7 @@ def stacked_plot(df: pd.DataFrame):
     )
     return fig
 
-def plot(node: str, quantity: str, long_df: str):
+def plot(node: str, quantity: str, long_df: pd.DataFrame):
     """
     Takes the selected node and quantity and a long/tidy dataframe.
     Returns a plot of selected quantity at selected node in form of a dash plotly graph object.

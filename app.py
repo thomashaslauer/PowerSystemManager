@@ -2,7 +2,6 @@ import dash
 from dash import html, dcc, Input, Output, State, dash_table, no_update
 import dash_leaflet as dl
 import dash_bootstrap_components as dbc
-import plotly.graph_objects as go
 import pandas as pd
 import model
 import grid_parameters as grid
@@ -30,9 +29,8 @@ app.layout = html.Div([
                     attribution='&copy; <a href="https://carto.com/">CARTO</a>'
                 ),
                 *[
-                    dl.Marker(position=grid.node_locations[i], children=dl.Tooltip(f"Node {i}"))
+                    dl.Marker(position=grid.node_locations[i], children=dl.Tooltip(f"{grid.node_map[i]}"))
                     for i in grid.internal_nodes
-                    if i in grid.node_locations
                 ],
                 dl.LayerGroup(id="lines-layer"),
                 dcc.Store(id="edge-util", data=[
@@ -128,7 +126,7 @@ def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> 
     result = datatypes.FlowResult(next_storage=grid.initial_storage)
     timeseries = []
     cost = helpers.get_investment_cost(new_data) # initialize total cost variable with investment cost of all technologies
-    emission = 0                                                        # initialize total emission with zero (no 'investment emission')
+    emission = 0                                 # initialize total emission with zero (no 'investment emission')
     utilization = {k: 0 for k in grid.monodirectional_lines}
     for t in range(const.HOURS_TOTAL):
         wind_generation = helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
@@ -150,13 +148,12 @@ def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> 
             'Hydro Pumped Storage': result.dispatch_pumpedstorage,
             'Hydro Run-of-River': result.dispatch_runofriver,
             'Solar': solar_generation,
-            'Wind': wind_generation
+            'Wind': wind_generation,
+            'Imported Grey Electricity': helpers.get_imports(result.flows)
         })
 
-        cost += (helpers.update_cost(result)
-                + helpers.nondispatchable_cost(snapshot.gen_solar, snapshot.gen_wind))
-        emission += (helpers.update_emission(result)
-                    + helpers.nondispatchable_emission(snapshot.gen_solar, snapshot.gen_wind))
+        cost += helpers.update_cost(result, snapshot.gen_solar, snapshot.gen_wind)
+        emission += helpers.update_emission(result, snapshot.gen_solar, snapshot.gen_wind)
 
         utilization = helpers.update_utilization(utilization, result.flows)
     relative_utilization = helpers.get_relative_utilization(utilization)
@@ -207,9 +204,9 @@ def update_results(cost_result: float, emission_result: float) -> list:
     :return: [html.Div()]
     """
     return [
-        html.Div([f"Total cost: {cost_result} Euro",
+        html.Div([f"Total cost: {cost_result/1e6:.2f} million €",
                   html.Br(),
-                  f"Total emission: {emission_result} tCO2"])
+                  f"Total emission: {emission_result:.1f} tCO₂-eq"])
     ]
 
 # CALLBACK: Update Graph

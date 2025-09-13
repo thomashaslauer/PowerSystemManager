@@ -122,7 +122,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     dispatch_biomass = {i: gen_biomass[i].varValue for i in internal_nodes}
     dispatch_runofriver = {i: gen_runofriver[i].varValue for i in internal_nodes}
     dispatch_pumpedstorage = {i: discharge[i].varValue for i in internal_nodes}
-    power_flows = {(i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue > 0}
+    power_flows = {(i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue != 0}
 
     # Compute next storage level
     next_storage = {}
