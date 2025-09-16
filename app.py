@@ -17,8 +17,50 @@ dataframes = helpers.load_spreadsheets('spreadsheets')
 
 # App layout
 app.layout = html.Div([
-    html.H1("Energieplaner 2.0"),
-
+    html.Div([
+        html.Img(
+            src="/assets/Logo_IEE_ohne_Schriftzug.png",
+            style={"height": "100px"}
+        ),
+        html.H1(
+            "Power Grid Manager",
+            style={'font-family': 'sans-serif', 'font-size': '40px', 'font-weight': 'bold'}
+        ),
+        html.Img(
+            src="/assets/TU_Graz_Logo.svg",
+            style={"height": "100px"}
+        )
+    ], style={"display": "flex", "justifyContent": "space-between", "alignItems": "center"}),
+    html.Audio(
+        src="/assets/b423b42.wav",
+        controls=False,
+        autoPlay=True,
+        loop=True
+    ),
+    html.Dialog(
+        id="my-dialog",
+        open=True,
+        children=[
+            html.P("Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nulla lectus, fringilla aliquet "
+                   "rhoncus eu, porta eu lacus. Phasellus pharetra massa nec augue finibus egestas. Sed id elit nec "
+                   "diam ullamcorper accumsan. Duis mattis semper cursus. Nam bibendum condimentum blandit. Curabitur "
+                   "id nibh id urna tempor vehicula id sed lacus. Suspendisse hendrerit tristique odio vitae iaculis. "
+                   "Phasellus tincidunt nisi odio, at tincidunt nunc molestie a. Pellentesque sagittis volutpat dui "
+                   "ullamcorper lacinia. Nam magna eros, laoreet sed felis sit amet, egestas ornare dolor. Duis vitae "
+                   "neque libero. Donec vitae augue non neque posuere venenatis. Ut eget ipsum hendrerit, pretium quam "
+                   "ut, facilisis nibh. "),
+            html.Button("Close", id="close-dialog")
+        ],
+        style={
+            "zIndex": 9999,       # ensure it's on top
+            "top": "30%",
+            "padding": "20px",
+            "border": "none",
+            "borderRadius": "4px",
+            "boxShadow": "0 2px 10px rgba(0,0,0,0.3)",
+            "max-width": "33%"
+        }
+    ),
     # === MAIN SECTION: Map + Table + Graph ===
     html.Div([
         # Left Section: Map + Table + Button
@@ -48,14 +90,18 @@ app.layout = html.Div([
                     ],
                     editable=True
                 ),
-                html.Div(id='change-output'),
+                dcc.Loading(
+                    id="loading-1",
+                    type="cube",
+                    children=html.Div(id='change-output')
+                ),
                 dcc.Store(id='original-data', data=dataframes['installed_capacity'].to_dict('records'))
             ]),
             dbc.Button("Run Solver", id="run-button", color="primary"),
             dcc.Store(id="total-cost"),
             dcc.Store(id="total-emission"),
             html.Div(id='results-display')
-        ], style={'flex': '1', 'min-width': '0', 'height': '90vh'}),
+        ], style={'flex': '0.45', 'min-width': '0', 'height': '90vh'}),
 
         # Right Section: Graph controls + Graph
         html.Div([
@@ -67,7 +113,7 @@ app.layout = html.Div([
                     value='Bgld',
                     clearable=False
                 )
-            ], style={'width': '30%', 'display': 'inline-block'}),
+            ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '10%'}),
             html.Div([
                 html.Label("Select Quantity"),
                 dcc.Dropdown(
@@ -81,8 +127,8 @@ app.layout = html.Div([
             dcc.Graph(id='simulation-graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
-        ], style={'flex': '1', 'min-width': '0', 'height': '90vh', 'margin-top': '0px'})
-    ], style={'display': 'flex', 'gap': '10px', 'height': '90vh', 'flex-wrap': 'wrap'})
+        ], style={'flex': '0.55', 'min-width': '0', 'height': '80vh', 'margin-top': '0px'})
+    ], style={'display': 'flex', 'gap': '5px', 'height': '90vh', 'flex-wrap': 'wrap'})
 ])
 
 # CALLBACK: Detect changes to the table & re-run model
@@ -95,7 +141,7 @@ app.layout = html.Div([
     Output('total-emission', 'data'),
     Input('run-button', 'n_clicks'),
     State('editable-table', 'data'),
-    State('original-data', 'data')
+    State('original-data', 'data'),
 )
 
 def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> tuple[str, list[dict[str, list]], list, list, float, float]:
@@ -232,6 +278,28 @@ def update_graph(selected_node: str, selected_quantity: str, solver_data: pd.Dat
         return helpers.stacked_plot(long_df)
     else:
         return helpers.plot(selected_node, selected_quantity, long_df)
+
+@app.callback(
+    Output("my-dialog", "open"),
+    Input("close-dialog", "n_clicks")
+)
+def toggle_dialog(close_clicks: int) -> bool:
+    """
+    Takes the number of clicks on the close-dialog buttons.
+    Returns a boolean variable for whether the dialog should be closed.
+    :param close_clicks: number of clicks
+    :return: False if dialog is supposed to be closed.
+    """
+    ctx = dash.callback_context
+
+    if not ctx.triggered:
+        raise dash.exceptions.PreventUpdate
+
+    trigger_id = ctx.triggered[0]["prop_id"].split(".")[0]
+
+    if trigger_id == "close-dialog":
+        return False
+    return True
 
 if __name__ == '__main__':
     app.run(debug=True)
