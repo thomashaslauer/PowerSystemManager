@@ -41,14 +41,18 @@ app.layout = html.Div([
         id="my-dialog",
         open=True,
         children=[
-            html.P("Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nulla lectus, fringilla aliquet "
-                   "rhoncus eu, porta eu lacus. Phasellus pharetra massa nec augue finibus egestas. Sed id elit nec "
-                   "diam ullamcorper accumsan. Duis mattis semper cursus. Nam bibendum condimentum blandit. Curabitur "
-                   "id nibh id urna tempor vehicula id sed lacus. Suspendisse hendrerit tristique odio vitae iaculis. "
-                   "Phasellus tincidunt nisi odio, at tincidunt nunc molestie a. Pellentesque sagittis volutpat dui "
-                   "ullamcorper lacinia. Nam magna eros, laoreet sed felis sit amet, egestas ornare dolor. Duis vitae "
-                   "neque libero. Donec vitae augue non neque posuere venenatis. Ut eget ipsum hendrerit, pretium quam "
-                   "ut, facilisis nibh. "),
+            dcc.Markdown('''
+            Welcome to **Power Grid Manager**!
+            
+            This is a visualization tool based on Dash to let you have a go at managing a power grid. On this page 
+            you'll find a interactive map of a simplified model of the power grid of Austria. It is modeled by nine 
+            nodes (one for each province) and edges, representing the transmission lines between them. Below the map, 
+            there is a editable table, that allows you to redefine the power plant portfolio of the country. On the 
+            right-hand-side of the screen you're able to plot the power demand of one exemplary week and see how your 
+            grid meets that demand. 
+            
+            Feel free to explore and try to minimize both the cost and $CO_2$-emission at the bottom of the page!
+            ''', mathjax=True),
             html.Button("Close", id="close-dialog")
         ],
         style={
@@ -90,10 +94,24 @@ app.layout = html.Div([
                     ],
                     editable=True
                 ),
-                dcc.Loading(
-                    id="loading-1",
-                    type="cube",
-                    children=html.Div(id='change-output')
+                html.Div(
+                    dcc.Loading(
+                        id="loading-1",
+                        type="cube",
+                        color="#78184a",
+                        children=html.Div(id='change-output')
+                    ),
+                    style={
+                        "zIndex": 9998,
+                        "position": "fixed",
+                        "top": 0,
+                        "left": 0,
+                        "width": "100%",
+                        "height": "100%",
+                        "display": "flex",
+                        "align-items": "center",
+                        "justifyContent": "center",
+                        "pointerEvents": "none"}
                 ),
                 dcc.Store(id='original-data', data=dataframes['installed_capacity'].to_dict('records'))
             ]),
@@ -123,8 +141,8 @@ app.layout = html.Div([
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
-            dcc.Store(id='simulation-store'), #data=initial_timeseries),
-            dcc.Graph(id='simulation-graph', style={
+            dcc.Store(id='model-store'), #data=initial_timeseries),
+            dcc.Graph(id='graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
         ], style={'flex': '0.55', 'min-width': '0', 'height': '80vh', 'margin-top': '0px'})
@@ -135,7 +153,7 @@ app.layout = html.Div([
 @app.callback(
     Output('change-output', 'children'),
     Output('original-data', 'data'),
-    Output('simulation-store', 'data'),
+    Output('model-store', 'data'),
     Output('edge-util', 'data'),
     Output('total-cost', 'data'),
     Output('total-emission', 'data'),
@@ -147,7 +165,7 @@ app.layout = html.Div([
 def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> tuple[str, list[dict[str, list]], list, list, float, float]:
     """
     Takes the number of clicks on the run button, new and previous installed capacity data.
-    Returns a retrun message, the new installed capacity data, a timeseries of various optimization model outputs,
+    Returns a return message, the new installed capacity data, a timeseries of various optimization model outputs,
     a list of dicts that contains the maximum utilization of each edge in the system, the total cost and total CO2 emission.
     :param n_clicks: number of clicks
     :param new_data: [{col_id -> row value},...]
@@ -257,10 +275,10 @@ def update_results(cost_result: float, emission_result: float) -> list:
 
 # CALLBACK: Update Graph
 @app.callback(
-    Output('simulation-graph', 'figure'),
+    Output('graph', 'figure'),
     Input('node-dropdown', 'value'),
     Input('quantity-dropdown', 'value'),
-    Input('simulation-store', 'data')
+    Input('model-store', 'data')
 )
 def update_graph(selected_node: str, selected_quantity: str, solver_data: pd.DataFrame):
     """
