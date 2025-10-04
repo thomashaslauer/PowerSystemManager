@@ -219,12 +219,15 @@ def flatten_timeseries(timeseries: pd.DataFrame) -> pd.DataFrame:
                 rows.append({"t": t, "tech": tech, "idx": label, "value": val})
     return pd.DataFrame(rows)
 
-def stacked_plot(df: pd.DataFrame):
+def stacked_plot(node: str, df: pd.DataFrame):
     """
-    Takes a long/tidy dataframe and returns a plotly stacked area plot.
+    Takes a selected node and a long/tidy dataframe and returns a plotly stacked area plot.
+    :param node: selected node
     :param df: long/tidy dataframe
     :return: fig
     """
+    if not node == 'Austria':
+        df = df[df['idx'] == node]
     fig = px.area(
         df,
         x="t",
@@ -252,16 +255,24 @@ def plot(node: str, quantity: str, long_df: pd.DataFrame):
             go.Scatter(
                 x=df["timestamp"],
                 y=df[node],
+                fill="tonexty",
                 mode="lines"
             )
         )
     else:
-        df = long_df[(long_df["tech"] == quantity) & (long_df["idx"] == node)]
+        if node == 'Austria':
+            df = long_df[long_df["tech"] == quantity]
+            df = df.groupby(['t', 'tech'], as_index=False)['value'].sum()
+            print(df)
+        else:
+            df = long_df[(long_df["tech"] == quantity) & (long_df["idx"] == node)]
         fig.add_trace(
             go.Scatter(
                 x=df["t"],
                 y=df["value"],
-                mode="lines"
+                mode="lines",
+                fill="tonexty",
+                line={'color':grid.cdm[quantity]}
             )
         )
     fig.update_layout(

@@ -23,7 +23,7 @@ app.layout = html.Div([
             style={"height": "100px"}
         ),
         html.H1(
-            "Power Grid Manager",
+            "Power System Manager",
             style={'font-family': 'sans-serif', 'font-size': '40px', 'font-weight': 'bold'}
         ),
         html.Img(
@@ -42,12 +42,12 @@ app.layout = html.Div([
         open=True,
         children=[
             dcc.Markdown('''
-            Welcome to **Power Grid Manager**!
+            Welcome to **Power System Manager**!
             
-            This is a visualization tool based on Dash to let you have a go at managing a power grid. On this page 
-            you'll find a interactive map of a simplified model of the power grid of Austria. It is modeled by nine 
+            This is a visualization tool based on Dash to let you have a go at managing a power system. On this page 
+            you'll find an interactive map of a simplified model of the power system of Austria. It is modeled by nine 
             nodes (one for each province) and edges, representing the transmission lines between them. Below the map, 
-            there is a editable table, that allows you to redefine the power plant portfolio of the country. On the 
+            there is an editable table, that allows you to redefine the power plant portfolio of the country. On the 
             right-hand-side of the screen you're able to plot the power demand of one exemplary week and see how your 
             grid meets that demand. 
             
@@ -127,8 +127,8 @@ app.layout = html.Div([
                 html.Label("Select Node"),
                 dcc.Dropdown(
                     id='node-dropdown',
-                    options=[{'label': node, 'value': node} for node in grid.nodes],
-                    value='Bgld',
+                    options=[{'label': 'Austria (sum of all nodes)', 'value': 'Austria'}] + [{'label': node, 'value': node} for node in grid.nodes],
+                    value='Austria',
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '10%'}),
@@ -293,7 +293,7 @@ def update_graph(selected_node: str, selected_quantity: str, solver_data: pd.Dat
 
     # stacked plot
     if selected_quantity == 'Stacked Plot':
-        return helpers.stacked_plot(long_df)
+        return helpers.stacked_plot(selected_node, long_df)
     else:
         return helpers.plot(selected_node, selected_quantity, long_df)
 
