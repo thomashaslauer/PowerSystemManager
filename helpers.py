@@ -263,7 +263,6 @@ def plot(node: str, quantity: str, long_df: pd.DataFrame):
         if node == 'Austria':
             df = long_df[long_df["tech"] == quantity]
             df = df.groupby(['t', 'tech'], as_index=False)['value'].sum()
-            print(df)
         else:
             df = long_df[(long_df["tech"] == quantity) & (long_df["idx"] == node)]
         fig.add_trace(

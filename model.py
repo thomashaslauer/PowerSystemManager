@@ -48,6 +48,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     cost_import = pulp.lpSum(
         abs_net_flow[i, j] * const.IMPORT_FEE
         for (i, j) in edges
+        if i >= 100 or j >= 100
     )
 
     cost_fossilgas = 0
@@ -64,8 +65,8 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
         prob += discharge[i] <= max_pumpedstorage_gen[i], f"MaxDischarge_{i}"
         prob += discharge[i] >= -max_pumpedstorage_gen[i], f"MaxCharge_{i}"
 
-        prob += abs_discharge >= discharge[i]
-        prob += abs_discharge >= -discharge[i]
+        prob += abs_discharge[i] >= discharge[i]
+        prob += abs_discharge[i] >= -discharge[i]
 
         # Calculate cost
         df = dataframes['technology_cost']
@@ -122,7 +123,7 @@ def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataF
     dispatch_biomass = {i: gen_biomass[i].varValue for i in internal_nodes}
     dispatch_runofriver = {i: gen_runofriver[i].varValue for i in internal_nodes}
     dispatch_pumpedstorage = {i: discharge[i].varValue for i in internal_nodes}
-    power_flows = {(i, j): flow[i, j].varValue for (i, j) in flow if flow[i, j].varValue != 0}
+    power_flows = {(i, j): net_flow[i, j].varValue for (i, j) in net_flow if net_flow[i, j].varValue > 0}
 
     # Compute next storage level
     next_storage = {}
