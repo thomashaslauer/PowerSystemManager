@@ -10,6 +10,22 @@ in a simplified model of the Austrian electricity grid.
 3. Run the application:
    ```bash
    python app.py
-   
+   ```
+
+## Structure
+| File | Purpose |
+|---|---|
+| `app.py` | Dash layout and callbacks |
+| `model.py` | Multi-period linear dispatch model (PuLP/CBC); the formulation is documented in the module docstring |
+| `helpers.py` | Input processing, cost/emission evaluation, plots |
+| `data.py` | Loads the spreadsheets in `spreadsheets/` once |
+| `grid_parameters.py`, `constants.py`, `datatypes.py` | Grid topology, constants, data classes |
+
+## Model
+The whole horizon (`HOURS_TOTAL` hours) is solved as one LP with the hours as a set, so pumped storage is
+scheduled over the full week. Wind and solar are fixed by their profiles; biomass, fossil gas, run-of-river and
+pumped storage are dispatched at minimum variable cost. Flows to and from neighbouring countries carry a virtual
+fee (`IMPORT_FEE`) so they are used only as a last resort; imported energy is valued as grey electricity.
+
 ## Project Status
 Work in Progress

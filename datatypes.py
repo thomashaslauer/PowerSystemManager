@@ -1,34 +1,46 @@
 from dataclasses import dataclass, field
-from typing import Dict, Tuple
+
+Node = int
+Hour = int
+
 
 @dataclass
-class GridSnapshot:
+class ModelInput:
     """
-        A single‐time‐step snapshot of grid status:
-        - demand: {node_id → demand in MW}
-        - gen_wind: {node_id → wind_gen in MW}
-        - gen_solar: {node_id → solar_gen in MW}
-        - storage_level: {node_id → stored energy in MWh}
+    Everything the dispatch model needs for the whole time horizon:
+    - hours: ordered list of time steps
+    - demand: {(node_id, t) -> demand in MW}
+    - gen_wind: {(node_id, t) -> wind generation in MW}
+    - gen_solar: {(node_id, t) -> solar generation in MW}
+    - capacity: {technology -> {node_id -> installed capacity in MW}}
+    - initial_storage: {node_id -> stored energy at the start in MWh}
+    - max_storage: {node_id -> storage capacity in MWh}
     """
-    demand: Dict[int, float]
-    gen_wind: Dict[int, float]
-    gen_solar: Dict[int, float]
-    storage_level: Dict[int, float]
+    hours: list[Hour]
+    demand: dict[tuple[Node, Hour], float]
+    gen_wind: dict[tuple[Node, Hour], float]
+    gen_solar: dict[tuple[Node, Hour], float]
+    capacity: dict[str, dict[Node, float]]
+    initial_storage: dict[Node, float]
+    max_storage: dict[Node, float]
+
 
 @dataclass
-class FlowResult:
+class ModelResult:
     """
-            A single‐time‐step snapshot of grid simulation results:
-            - dispatch_gas: {node_id → fossil gas power dispatch in MW}
-            - dispatch_biomass: {node_id → biomass power dispatch in MW}
-            - dispatch_pumpedstorage: {node_id → hydro pumped storage dispatch in MW}
-            - dispatch_runofriver: {node_id → hydro run-of-river power dispatch in MW}
-            - flows: {[node_id, node_id] → power flow between nodes in MW}
-            - next_storage: {node_id → stored energy in MWh}
+    Dispatch results for the whole time horizon:
+    - dispatch: {technology -> {(node_id, t) -> power in MW}}; pumped storage is net (discharge - charge)
+    - storage_charge / storage_discharge: {(node_id, t) -> power in MW}, both >= 0
+    - storage_level: {(node_id, t) -> stored energy at the end of hour t in MWh}
+    - imports / exports: {(node_id, t) -> power from / to neighbouring countries in MW}, both >= 0
+    - flows: {(node_a, node_b, t) -> net power flow from a to b in MW}, only entries > 0
+    - objective: value of the objective function in €
     """
-    dispatch_gas: Dict[int, float] = field(default_factory=dict)
-    dispatch_biomass: Dict[int, float] = field(default_factory=dict)
-    dispatch_pumpedstorage: Dict[int, float] = field(default_factory=dict)
-    dispatch_runofriver: Dict[int, float] = field(default_factory=dict)
-    flows: Dict[Tuple[int, int], float] = field(default_factory=dict)
-    next_storage: Dict[int, float] = field(default_factory=dict)
+    dispatch: dict[str, dict[tuple[Node, Hour], float]] = field(default_factory=dict)
+    storage_charge: dict[tuple[Node, Hour], float] = field(default_factory=dict)
+    storage_discharge: dict[tuple[Node, Hour], float] = field(default_factory=dict)
+    storage_level: dict[tuple[Node, Hour], float] = field(default_factory=dict)
+    imports: dict[tuple[Node, Hour], float] = field(default_factory=dict)
+    exports: dict[tuple[Node, Hour], float] = field(default_factory=dict)
+    flows: dict[tuple[Node, Node, Hour], float] = field(default_factory=dict)
+    objective: float = 0.0

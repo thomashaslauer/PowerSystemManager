@@ -3,17 +3,16 @@ from dash import html, dcc, Input, Output, State, dash_table, no_update
 import dash_leaflet as dl
 import dash_bootstrap_components as dbc
 import pandas as pd
-import model
+import plotly.graph_objects as go
+
+import constants as const
 import grid_parameters as grid
 import helpers
-import datatypes
-import constants as const
+import model
+from data import dataframes
 
 # Initialize the Dash app
 app = dash.Dash(__name__, suppress_callback_exceptions=True)
-
-# Load initial data
-dataframes = helpers.load_spreadsheets('spreadsheets')
 
 # App layout
 app.layout = html.Div([
@@ -136,12 +135,12 @@ app.layout = html.Div([
                 html.Label("Select Quantity"),
                 dcc.Dropdown(
                     id='quantity-dropdown',
-                    options=[{'label': q.replace('_', ' ').capitalize(), 'value': q} for q in grid.quantities],
+                    options=[{'label': q, 'value': q} for q in grid.quantities],
                     value='Stacked Plot',
                     clearable=False
                 )
             ], style={'width': '30%', 'display': 'inline-block', 'marginLeft': '2%'}),
-            dcc.Store(id='model-store'), #data=initial_timeseries),
+            dcc.Store(id='model-store'),
             dcc.Graph(id='graph', style={
                 'width': '100%', 'height': '100%', 'background-color': '#6BA3A3'
             }),
@@ -162,71 +161,37 @@ app.layout = html.Div([
     State('original-data', 'data'),
 )
 
-def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> tuple[str, list[dict[str, list]], list, list, float, float]:
+def trigger_model(n_clicks: int, new_data: list[dict], old_data: list[dict]) -> tuple[str, list[dict], list[dict], list[dict], float, float]:
     """
     Takes the number of clicks on the run button, new and previous installed capacity data.
-    Returns a return message, the new installed capacity data, a timeseries of various optimization model outputs,
-    a list of dicts that contains the maximum utilization of each edge in the system, the total cost and total CO2 emission.
+    Solves the dispatch model for the whole horizon and returns a status message, the new installed capacity data,
+    the dispatch time series, the maximum utilization of each edge, the total cost and the total CO2 emission.
     :param n_clicks: number of clicks
     :param new_data: [{col_id -> row value},...]
     :param old_data: [{col_id -> row value},...]
-    :return: [return message,
+    :return: [status message,
               [{col_id -> row value},...],
-              [{key_a -> [value0, value1,...]},...],
+              [{'t': hour, 'tech': technology, 'idx': node, 'value': power},...],
               [{'i': node_a, 'j': node_b, 'u': utilization},...],
               total cost in €,
               total CO2 emissions in tCO2]
     """
-    if helpers.no_change(new_data, old_data) and n_clicks:      # check if any change has occurred, not on initial execution
-        return "No detectable changes", no_update, no_update, no_update, no_update, no_update
-    elif not helpers.valid_input(new_data, dataframes['installed_capacity_max']):
-        return "Input invalid", no_update, no_update, no_update, no_update, no_update
+    unchanged = (no_update,) * 5
+    if n_clicks and helpers.no_change(new_data, old_data):  # the initial call (n_clicks is None) always solves
+        return ("No detectable changes", *unchanged)
+    if not helpers.valid_input(new_data, dataframes['installed_capacity_max']):
+        return ("Input invalid: every value must be a number between 0 and its maximum", *unchanged)
 
-    installed_capacity_df = pd.DataFrame(new_data)
-    cols_to_convert = installed_capacity_df.columns[1:] # Convert all entries except first column to float
-    installed_capacity_df[cols_to_convert] = installed_capacity_df[cols_to_convert].apply(pd.to_numeric)
+    capacity_df = helpers.capacity_table_to_df(new_data)
+    try:
+        result = model.solve(helpers.build_model_input(capacity_df))
+    except model.InfeasibleModelError as error:
+        return (f"No feasible dispatch for this portfolio ({error})", *unchanged)
 
-    dataframes['installed_capacity'] = pd.DataFrame(new_data)
-    result = datatypes.FlowResult(next_storage=grid.initial_storage)
-    timeseries = []
-    cost = helpers.get_investment_cost(new_data) # initialize total cost variable with investment cost of all technologies
-    emission = 0                                 # initialize total emission with zero (no 'investment emission')
-    utilization = {k: 0 for k in grid.monodirectional_lines}
-    for t in range(const.HOURS_TOTAL):
-        wind_generation = helpers.get_generation(helpers.get_dict(dataframes['wind_profile_nodes'], t),
-                                   helpers.get_constraint('Wind', installed_capacity_df))
-        solar_generation = helpers.get_generation(helpers.get_dict(dataframes['PV_profile_nodes'], t),
-                                   helpers.get_constraint('Solar', installed_capacity_df))
-        snapshot = datatypes.GridSnapshot(
-            helpers.get_dict(dataframes['demand_nodes'], t),
-            wind_generation,
-            solar_generation,
-            result.next_storage
-        )
-        result = model.model_flow(snapshot, installed_capacity_df)
+    edge_list = [{"i": i, "j": j, "u": u} for (i, j), u in helpers.get_relative_utilization(result).items()]
+    return ('', new_data, helpers.to_timeseries(result), edge_list,
+            helpers.total_cost(result, capacity_df), helpers.total_emission(result))
 
-        timeseries.append({
-            't': t,
-            'Biomass': result.dispatch_biomass,
-            'Fossil Gas': result.dispatch_gas,
-            'Hydro Pumped Storage': result.dispatch_pumpedstorage,
-            'Hydro Run-of-River': result.dispatch_runofriver,
-            'Solar': solar_generation,
-            'Wind': wind_generation,
-            'Imported Grey Electricity': helpers.get_imports(result.flows)
-        })
-
-        cost += helpers.update_cost(result, snapshot.gen_solar, snapshot.gen_wind)
-        emission += helpers.update_emission(result, snapshot.gen_solar, snapshot.gen_wind)
-
-        utilization = helpers.update_utilization(utilization, result.flows)
-    relative_utilization = helpers.get_relative_utilization(utilization)
-    edge_list = [
-        {"i": i, "j": j, "u": u}
-        for (i, j), u in relative_utilization.items()
-    ]
-
-    return '', new_data, timeseries, edge_list, cost, emission
 
 @app.callback(
     Output("lines-layer", "children"),
@@ -259,7 +224,7 @@ def redraw_lines(edge_list: list[dict]) -> list:
     Input('total-cost', 'data'),
     Input('total-emission', 'data')
 )
-def update_results(cost_result: float, emission_result: float) -> list:
+def update_results(cost_result: float | None, emission_result: float | None) -> list:
     """
     Takes the values for total cost and total CO2 emission.
     Returns a list containing a dash html component for displaying the results.
@@ -267,6 +232,8 @@ def update_results(cost_result: float, emission_result: float) -> list:
     :param emission_result: total CO2 emission in tCO2
     :return: [html.Div()]
     """
+    if cost_result is None or emission_result is None:
+        return []
     return [
         html.Div([f"Total cost: {cost_result/1e6:.2f} million €",
                   html.Br(),
@@ -280,18 +247,19 @@ def update_results(cost_result: float, emission_result: float) -> list:
     Input('quantity-dropdown', 'value'),
     Input('model-store', 'data')
 )
-def update_graph(selected_node: str, selected_quantity: str, solver_data: pd.DataFrame):
+def update_graph(selected_node: str, selected_quantity: str, solver_data: list[dict] | None) -> go.Figure:
     """
     Takes the selected node and quantity to display from drop-down selection and solver data.
     Returns a figure in form of a dash plotly graph object to display selection.
     :param selected_node: node_id
     :param selected_quantity: quantity
-    :param solver_data: dataframe containing solver data
+    :param solver_data: long/tidy records of the solver results
     :return: go.Figure()
     """
-    long_df = helpers.flatten_timeseries(solver_data)
+    if not solver_data and selected_quantity != 'Demand':
+        return go.Figure()
+    long_df = pd.DataFrame(solver_data)
 
-    # stacked plot
     if selected_quantity == 'Stacked Plot':
         return helpers.stacked_plot(selected_node, long_df)
     else:

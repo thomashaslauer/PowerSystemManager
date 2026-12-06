@@ -1,134 +1,147 @@
-import pandas as pd
+"""
+Multi-period linear dispatch model.
+
+All hours of the horizon are one set T of a single LP, so storage is optimised over the whole week
+instead of hour by hour.
+
+Sets
+    N   internal nodes (Austrian provinces)
+    X   external nodes (neighbouring countries)
+    L   directed lines (i, j); each physical line appears in both directions
+    T   hours
+
+Variables (all >= 0)
+    gen[g, n, t]    dispatchable generation of g in {Biomass, Fossil Gas, Run-of-River}   [MW]
+    ch[n, t]        pumped storage charging                                               [MW]
+    dis[n, t]       pumped storage discharging                                            [MW]
+    soc[n, t]       pumped storage level at the end of hour t                             [MWh]
+    flow[i, j, t]   power flow on directed line (i, j)                                    [MW]
+
+Objective
+    min  sum_t ( sum_{g,n} c_g * gen[g,n,t]
+               + sum_n c_ps * (ch[n,t] + dis[n,t])
+               + sum_{(i,j) in L, i in X or j in X} fee * flow[i,j,t] )
+
+Constraints, for all n in N, t in T
+    gen[g,n,t] <= cap_g[n]
+    ch[n,t] <= cap_ps[n],  dis[n,t] <= cap_ps[n]
+    soc[n,t] = soc[n,t-1] + ch[n,t] - dis[n,t]       (soc[n,-1] = initial storage)
+    soc[n,t] <= max_storage[n]
+    wind[n,t] + solar[n,t] + sum_g gen[g,n,t] + dis[n,t] - ch[n,t]
+        + sum_{(j,n) in L} flow[j,n,t] - sum_{(n,j) in L} flow[n,j,t] = demand[n,t]
+and for all (i,j) in L, t in T
+    flow[i,j,t] <= cap_line[i,j]
+"""
 import pulp
-import grid_parameters as grid
-import datatypes
-import helpers
+
 import constants as const
-from app import dataframes
+import data
+import grid_parameters as grid
+from datatypes import ModelInput, ModelResult
 
-def model_flow(snapshot: datatypes.GridSnapshot, installed_capacity_df: pd.DataFrame) -> datatypes.FlowResult:
+
+class InfeasibleModelError(ValueError):
+    """Raised when the solver does not find an optimal solution."""
+
+
+def solve(inp: ModelInput) -> ModelResult:
     """
-    Takes a single‐time‐step snapshot of the grid status and a dataframe containing the installed capacity per node and technology.
-    Returns a single‐time‐step snapshot of grid simulation results.
-    :param snapshot: datatypes.GridSnapshot
-    :param installed_capacity_df: pd.DataFrame
-    :return: datatypes.FlowResult
+    Builds and solves the dispatch LP over all hours at once.
+    :param inp: model input for the whole horizon
+    :return: dispatch results for the whole horizon
     """
-    # processing the information from installed_capacity_df
-    max_fossilgas_gen = helpers.get_constraint('Fossil Gas', installed_capacity_df)
-    max_biomass_gen = helpers.get_constraint('Biomass', installed_capacity_df)
-    max_runofriver_gen = helpers.get_constraint('Hydro Run-of-river', installed_capacity_df)
-    max_pumpedstorage_gen = helpers.get_constraint('Hydro Pumped Storage', installed_capacity_df)
+    T = inp.hours
+    N = grid.internal_nodes
+    L = list(grid.lines)
+    G = grid.dispatchable_technologies
+    external = set(grid.external_nodes)
+    border_lines = [(i, j) for (i, j) in L if i in external or j in external]
+    incoming = {n: [(i, j) for (i, j) in L if j == n] for n in N}
+    outgoing = {n: [(i, j) for (i, j) in L if i == n] for n in N}
 
-    # Sets and constants
-    edges = grid.lines
-    internal_nodes = grid.internal_nodes
+    NT = [(n, t) for n in N for t in T]
+    LT = [(i, j, t) for (i, j) in L for t in T]
 
-    # LP problem
     prob = pulp.LpProblem('Electricity_Dispatch', pulp.LpMinimize)
 
-    # Decision variables
-    gen_fossil_gas = pulp.LpVariable.dicts("gen_fossil_gas", internal_nodes, lowBound=0)
-    gen_biomass = pulp.LpVariable.dicts("gen_biomass", internal_nodes, lowBound=0)
-    gen_runofriver = pulp.LpVariable.dicts("gen_runofriver", internal_nodes, lowBound=0)
-    flow = pulp.LpVariable.dicts("flow", edges, lowBound=0)
-    net_flow = pulp.LpVariable.dicts("net_flow", edges)
-    discharge = pulp.LpVariable.dicts("discharge", internal_nodes)
+    # Decision variables, bounded by installed / transmission capacity
+    gen = {
+        g: {(n, t): pulp.LpVariable(f"gen_{g.replace(' ', '_').replace('-', '_')}_{n}_{t}",
+                                    lowBound=0, upBound=inp.capacity[g][n])
+            for (n, t) in NT}
+        for g in G
+    }
+    cap_ps = inp.capacity[grid.PUMPED_STORAGE]
+    ch = {(n, t): pulp.LpVariable(f"charge_{n}_{t}", lowBound=0, upBound=cap_ps[n]) for (n, t) in NT}
+    dis = {(n, t): pulp.LpVariable(f"discharge_{n}_{t}", lowBound=0, upBound=cap_ps[n]) for (n, t) in NT}
+    soc = {(n, t): pulp.LpVariable(f"soc_{n}_{t}", lowBound=0, upBound=inp.max_storage[n]) for (n, t) in NT}
+    flow = {(i, j, t): pulp.LpVariable(f"flow_{i}_{j}_{t}", lowBound=0, upBound=grid.lines[i, j])
+            for (i, j, t) in LT}
 
-    abs_discharge = pulp.LpVariable.dicts(f"abs_discharge", internal_nodes, lowBound=0)
-    abs_net_flow = pulp.LpVariable.dicts(f"abs_net_flow", edges, lowBound=0)
+    # Objective: minimise total variable cost plus the virtual fee on cross-border flows
+    c_gen = {g: data.variable_cost_rate(g) for g in G}
+    c_ps = data.variable_cost_rate(grid.PUMPED_STORAGE)
+    prob += (
+        pulp.lpSum(c_gen[g] * gen[g][n, t] for g in G for (n, t) in NT)
+        + pulp.lpSum(c_ps * (ch[n, t] + dis[n, t]) for (n, t) in NT)
+        + pulp.lpSum(const.IMPORT_FEE * flow[i, j, t] for (i, j) in border_lines for t in T)
+    ), "Total_Cost"
 
-    # Net flow calculation
-    for (i, j) in edges:
-        prob += net_flow[i, j] == flow[i, j] - flow[j, i], f"NetFlow_{i}_{j}"
-        prob += abs_net_flow[i, j] >= net_flow[i, j]
-        prob += abs_net_flow[i, j] >= -net_flow[i, j]
+    for n in N:
+        prev_soc = inp.initial_storage[n]
+        for t in T:
+            # Storage balance
+            prob += soc[n, t] == prev_soc + ch[n, t] - dis[n, t], f"StorageBalance_{n}_{t}"
+            prev_soc = soc[n, t]
 
-    # Virtual import/export constraint
-    cost_import = pulp.lpSum(
-        abs_net_flow[i, j] * const.IMPORT_FEE
-        for (i, j) in edges
-        if i >= 100 or j >= 100
-    )
+            # Power balance
+            prob += (
+                inp.gen_wind[n, t] + inp.gen_solar[n, t]
+                + pulp.lpSum(gen[g][n, t] for g in G)
+                + dis[n, t] - ch[n, t]
+                + pulp.lpSum(flow[i, j, t] for (i, j) in incoming[n])
+                - pulp.lpSum(flow[i, j, t] for (i, j) in outgoing[n])
+                == inp.demand[n, t]
+            ), f"PowerBalance_{n}_{t}"
 
-    cost_fossilgas = 0
-    cost_biomass = 0
-    cost_runofriver = 0
-    cost_pumpedstorage = 0
-
-    # Constraints
-    for i in internal_nodes:
-        # Max dispatchable generation
-        prob += gen_fossil_gas[i] <= max_fossilgas_gen[i], f"MaxGen_FossilGas_{i}"
-        prob += gen_biomass[i] <= max_biomass_gen[i], f"MaxGen_Biomass_{i}"
-        prob += gen_runofriver[i] <= max_runofriver_gen[i], f"MaxGen_RunOfRiver_{i}"
-        prob += discharge[i] <= max_pumpedstorage_gen[i], f"MaxDischarge_{i}"
-        prob += discharge[i] >= -max_pumpedstorage_gen[i], f"MaxCharge_{i}"
-
-        prob += abs_discharge[i] >= discharge[i]
-        prob += abs_discharge[i] >= -discharge[i]
-
-        # Calculate cost
-        df = dataframes['technology_cost']
-
-        cost_fossilgas += helpers.variable_cost(df.loc[grid.technology_ids['fossil_gas'], 'fuel cost'],
-                                                df.loc[grid.technology_ids['fossil_gas'], 'operation and maintenance cost'],
-                                                gen_fossil_gas[i])
-        cost_biomass += helpers.variable_cost(df.loc[grid.technology_ids['biomass'], 'fuel cost'],
-                                              df.loc[grid.technology_ids['biomass'], 'operation and maintenance cost'],
-                                              gen_biomass[i])
-        cost_runofriver += helpers.variable_cost(df.loc[grid.technology_ids['run_of_river'], 'fuel cost'],
-                                                 df.loc[grid.technology_ids['run_of_river'], 'operation and maintenance cost'],
-                                                 gen_runofriver[i])
-        cost_pumpedstorage += helpers.variable_cost(df.loc[grid.technology_ids['pumped_storage'], 'fuel cost'],
-                                                    df.loc[grid.technology_ids['pumped_storage'], 'operation and maintenance cost'],
-                                                    abs_discharge[i])
-
-        # Storage limits
-        prev_level = snapshot.storage_level[i]
-        # Enforce storage never exceeds max storage capacity:
-        prob += (prev_level - discharge[i] <= grid.max_storage[i]), f"MaxStorage_{i}"
-        # Enforce storage never drops below zero:
-        prob += (prev_level - discharge[i] >= 0), f"MinStorage_{i}"
-
-        # Power balance
-        inflow = pulp.lpSum(net_flow[j, i] for (j, k) in net_flow if k == i)
-        outflow = pulp.lpSum(net_flow[i, j] for (k, j) in net_flow if k == i)
-        prob += (
-            snapshot.gen_wind[i]
-            + snapshot.gen_solar[i]
-            + gen_fossil_gas[i]
-            + gen_biomass[i]
-            + gen_runofriver[i]
-            + discharge[i]
-            + inflow
-            - outflow
-            == snapshot.demand[i]
-        ), f"PowerBalance_{i}"
-
-    # Transmission capacity constraints
-    for (i, j), cap in edges.items():
-        prob += flow[i, j] <= cap, f"Cap_{i}_{j}"
-
-    # Objective: minimize total variable cost
-    prob += cost_fossilgas + cost_biomass + cost_runofriver + cost_pumpedstorage + cost_import, "Minimize_Total_Cost"
-
-    # Solve
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
-    if pulp.LpStatus[prob.status] != "Optimal":
-        raise ValueError(f"Solver failed with status: {pulp.LpStatus[prob.status]}")
+    status = pulp.LpStatus[prob.status]
+    if status != "Optimal":
+        raise InfeasibleModelError(f"Solver failed with status: {status}")
 
-    # Extract results
-    dispatch_gas = {i: gen_fossil_gas[i].varValue for i in internal_nodes}
-    dispatch_biomass = {i: gen_biomass[i].varValue for i in internal_nodes}
-    dispatch_runofriver = {i: gen_runofriver[i].varValue for i in internal_nodes}
-    dispatch_pumpedstorage = {i: discharge[i].varValue for i in internal_nodes}
-    power_flows = {(i, j): net_flow[i, j].varValue for (i, j) in net_flow if net_flow[i, j].varValue > 0}
+    return _extract_results(prob, inp, gen, ch, dis, soc, flow, external)
 
-    # Compute next storage level
-    next_storage = {}
-    for i in internal_nodes:
-        prev = snapshot.storage_level[i]
-        next_storage[i] = prev - discharge[i].varValue
 
-    return datatypes.FlowResult(dispatch_gas, dispatch_biomass, dispatch_pumpedstorage, dispatch_runofriver, power_flows, next_storage)
+def _extract_results(prob, inp, gen, ch, dis, soc, flow, external) -> ModelResult:
+    value = lambda var: var.varValue or 0.0
+    N, T = grid.internal_nodes, inp.hours
+
+    result = ModelResult(objective=pulp.value(prob.objective))
+    for g, var in gen.items():
+        result.dispatch[g] = {k: value(v) for k, v in var.items()}
+    result.storage_charge = {k: value(v) for k, v in ch.items()}
+    result.storage_discharge = {k: value(v) for k, v in dis.items()}
+    result.storage_level = {k: value(v) for k, v in soc.items()}
+    result.dispatch[grid.PUMPED_STORAGE] = {
+        k: result.storage_discharge[k] - result.storage_charge[k] for k in result.storage_charge
+    }
+    result.dispatch[grid.WIND] = dict(inp.gen_wind)
+    result.dispatch[grid.SOLAR] = dict(inp.gen_solar)
+
+    result.imports = {(n, t): 0.0 for n in N for t in T}
+    result.exports = {(n, t): 0.0 for n in N for t in T}
+    for (i, j, t), var in flow.items():
+        if i in external:
+            result.imports[j, t] += value(var)
+        elif j in external:
+            result.exports[i, t] += value(var)
+
+    # Net flow per physical line; flows in both directions on the same line cancel out
+    for (i, j) in grid.monodirectional_lines:
+        for t in T:
+            net = value(flow[i, j, t]) - value(flow[j, i, t])
+            if net > 0:
+                result.flows[i, j, t] = net
+            elif net < 0:
+                result.flows[j, i, t] = -net
+    return result

@@ -13,30 +13,23 @@ node_ids = {
     "W":    8
 }
 
-node_map = {
-    0: "Bgld",
-    1: "Ktn",
-    2: "OÖ",
-    3: "NÖ",
-    4: "Sbg",
-    5: "Stmk",
-    6: "T",
-    7: "Vbg",
-    8: "W"
-}
+node_map = {i: name for name, i in node_ids.items()}
 
-technology_ids = {
-    'biomass': 1,
-    'fossil_gas': 2,
-    'pumped_storage': 3,
-    'run_of_river': 4,
-    'solar': 5,
-    'wind': 6
-}
+# Technology names, as used in the spreadsheets (matched case-insensitively) and in the plots
+BIOMASS = 'Biomass'
+FOSSIL_GAS = 'Fossil Gas'
+PUMPED_STORAGE = 'Hydro Pumped Storage'
+RUN_OF_RIVER = 'Hydro Run-of-River'
+SOLAR = 'Solar'
+WIND = 'Wind'
+IMPORTS = 'Imported Grey Electricity'
 
-nodes = ['Bgld', 'Ktn', 'OÖ', 'NÖ', 'Sbg', 'Stmk', 'T', 'Vbg', 'W']
+technologies = [BIOMASS, FOSSIL_GAS, PUMPED_STORAGE, RUN_OF_RIVER, SOLAR, WIND]
+dispatchable_technologies = [BIOMASS, FOSSIL_GAS, RUN_OF_RIVER]
 
-quantities = ['Demand', 'Stacked Plot', 'Biomass', 'Fossil Gas', 'Hydro Pumped Storage', 'Hydro Run-of-River', 'Solar', 'Wind']
+nodes = [node_map[i] for i in internal_nodes]
+
+quantities = ['Demand', 'Stacked Plot', *technologies, IMPORTS]
 
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
@@ -73,21 +66,22 @@ node_locations = {
 }
 
 # Define the initial and max storage level of pumped storage in MWh
-initial_storage = {i: c for i, c in enumerate([0, 0, 0, 0, 0, 0, 0, 0, 0])}
-max_storage = {i: c for i, c in enumerate([1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000])}
+initial_storage = {i: 0 for i in internal_nodes}
+max_storage = {i: 1000 for i in internal_nodes}
 
 cdm = {
-    'Fossil Gas': f'#BFBFBF',
-    'Biomass': f'#C6463B',
-    'Hydro Run-of-River': f'#00B0F0',
-    'Hydro Pumped Storage': f'#3B5A70',
-    'Wind': f'#92D050',
-    'Solar': f'#FFC000'
-       }
+    FOSSIL_GAS: '#BFBFBF',
+    BIOMASS: '#C6463B',
+    RUN_OF_RIVER: '#00B0F0',
+    PUMPED_STORAGE: '#3B5A70',
+    WIND: '#92D050',
+    SOLAR: '#FFC000',
+    IMPORTS: '#7F6084'
+}
 
 labels = {
     't': 'Time in h',
     'value': 'Power in MW',
     'tech': 'Technology',
     'idx': 'Node'
-       }
+}

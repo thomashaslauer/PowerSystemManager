@@ -1,320 +1,216 @@
-import os
 import pandas as pd
-import grid_parameters as grid
 import plotly.express as px
 import plotly.graph_objects as go
-from datatypes import *
 
-def load_spreadsheets(folder_path: str) -> dict[str, pd.DataFrame]:
-    """
-    Loads all spreadsheet files from a folder as pandas dataframes.
-    :param folder_path: path to folder containing desirable spreadsheets
-    :return: {spreadsheet_id -> dataframe}
-    """
-    dataframes = {}
-    for file in os.listdir(folder_path):
-        if file.endswith(".xlsx") or file.endswith(".xls") or file.endswith(".ods"):
-            full_path = os.path.join(folder_path, file)
-            df_name = os.path.splitext(file)[0]
-            dataframes[df_name] = pd.read_excel(full_path)
-    return dataframes
+import constants as const
+import data
+import grid_parameters as grid
+from datatypes import ModelInput, ModelResult
 
 
-from app import dataframes
-df_cost = dataframes['technology_cost']
+# --- Input processing -------------------------------------------------------------------------------------------------
 
-def variable_cost(fuel_cost: float, om_var_cost: float, production: float) -> float:
+def capacity_table_to_df(table: list[dict]) -> pd.DataFrame:
     """
-    Calculates variable cost of energy generation.
-    :param fuel_cost: fuel cost of energy generation in €/MWh
-    :param om_var_cost: operation and maintenance cost of power plant in €/MWh
-    :param production: volume of generated electrical energy in MWh
-    :return: variable cost of electrical energy generation in €
+    Converts the records of the editable capacity table into a dataframe indexed by technology
+    (canonical names from grid_parameters) with one numeric column per node.
+    :param table: [{col_id -> row value},...]
+    :return: dataframe, index: technology, columns: node names, values: installed capacity in MW
     """
-    cost = (fuel_cost + om_var_cost) * production
-    return cost
+    df = pd.DataFrame(table)
+    df = df.set_index(df.columns[0])
+    canonical = {t.lower(): t for t in grid.technologies}
+    df.index = [canonical.get(str(name).strip().lower(), name) for name in df.index]
+    return df[grid.nodes].apply(pd.to_numeric)
 
-def get_dict(df: pd.DataFrame, row: int) -> dict:
-    """
-    Takes a pandas dataframe and a desired row.
-    Returns a dict, comprised of just that row.
-    :param df: dataframe
-    :param row: row indicator
-    :return: {i -> content}
-    """
-    row_series = df.iloc[row]
-    row_series = row_series.drop(labels='timestamp', errors='ignore')  # in case timestamp exists
-    return {i: row_series[col] for i, col in enumerate(row_series.index)}
 
-def get_constraint(technology: str, df: pd.DataFrame) -> dict[int, float]:
+def get_capacity(technology: str, capacity_df: pd.DataFrame) -> dict[int, float]:
     """
     Takes a technology and the installed capacity dataframe.
     Returns installed capacities of that technology for all nodes.
-    :param technology: technology_id
-    :param df: installed capacities in MW of all technologies and nodes
-    :return: list of installed capacities in MW
+    :param technology: technology name
+    :param capacity_df: dataframe from capacity_table_to_df
+    :return: {node_id -> installed capacity in MW}
     """
-    first_col = df.columns[0]
-    matched_rows = df[df[first_col].str.contains(technology, na=False)]
-    return matched_rows.iloc[0].tolist()[1:]
+    row = capacity_df.loc[technology]
+    return {grid.node_ids[name]: float(row[name]) for name in grid.nodes}
 
-def get_generation(capacity_factor: dict[int, float], installed_capacity: dict[int, float]) -> dict[int, float]:
-    """
-    Takes RES capacity factor and installed capacity for each node.
-    Returns RES power generation for each node.
-    :param capacity_factor: {node_id -> RES capacity factor}
-    :param installed_capacity: {node_id -> RES installed capacity in MW}
-    :return: {node_id -> RES power generation in MW}
-    """
-    generation = {}
-    for node in capacity_factor:
-        generation[node] = capacity_factor[node] * installed_capacity[node]
-    return generation
 
-def get_imports(flows: dict) -> dict:
+def get_profile(df: pd.DataFrame, hours: list[int]) -> dict[tuple[int, int], float]:
     """
-    Takes a dict with tuples as keys.
-    Returns a dict with just the entries of which one value of the key tuple is >= 100,
-    the returned dict has as key the remaining value of the original 2-tuple key.
-    :param flows: dict with 2-tuple key
-    :return: {node_id -> imports}
+    Takes a time series sheet (one row per hour, one column per node) and returns its values per node and hour.
+    :param df: dataframe with node names as columns
+    :param hours: hours (row positions) to read
+    :return: {(node_id, t) -> value}
     """
-    result = {}
-    for key, value in flows.items():
-        if key[0] >= 100:
-            result[key[1]] = value
-        elif key[1] >= 100:
-            result[key[0]] = value
-    return result
+    return {(grid.node_ids[name], t): float(df[name].iloc[t]) for name in grid.nodes for t in hours}
 
-def normalize_edge(key: tuple) -> tuple:
+
+def build_model_input(capacity_df: pd.DataFrame) -> ModelInput:
     """
-    Takes a tuple.
-    Returns tuple sorted; smaller value first, bigger value second.
-    :param key: (a, b)
-    :return: (a, b) for a < b, (b, a) for a > b
+    Combines the installed capacities with demand, wind and solar profiles into the model input.
+    :param capacity_df: dataframe from capacity_table_to_df
+    :return: ModelInput for the whole horizon
     """
-    a, b = key
-    normalized_key = (min(a, b), max(a, b))
-    return normalized_key
+    hours = list(range(const.HOURS_TOTAL))
+    capacity = {tech: get_capacity(tech, capacity_df) for tech in grid.technologies}
+    wind_cf = get_profile(data.dataframes['wind_profile_nodes'], hours)
+    solar_cf = get_profile(data.dataframes['PV_profile_nodes'], hours)
+    return ModelInput(
+        hours=hours,
+        demand=get_profile(data.dataframes['demand_nodes'], hours),
+        gen_wind={(n, t): cf * capacity[grid.WIND][n] for (n, t), cf in wind_cf.items()},
+        gen_solar={(n, t): cf * capacity[grid.SOLAR][n] for (n, t), cf in solar_cf.items()},
+        capacity=capacity,
+        initial_storage=dict(grid.initial_storage),
+        max_storage=dict(grid.max_storage),
+    )
+
 
 def no_change(new_data: list[dict], old_data: list[dict]) -> bool:
     """
-    Takes two sets of data, checks for equality.
-    Returns True if equal, False if different.
-    :param new_data: [{col_id -> row value},...]
-    :param old_data: [{col_id -> row value},...]
-    :return: boolean variable
+    Takes two sets of table data, checks for equality.
+    :return: True if equal, False if different
     """
-    for i, (new_row, old_row) in enumerate(zip(new_data, old_data)):
-        for key in new_row:
-            if new_row[key] != old_row[key]:
-                return False
-    return True
+    return new_data == old_data
 
-def valid_input(data: list[dict], limit: pd.DataFrame) -> bool:
+
+def valid_input(data_rows: list[dict], limit: pd.DataFrame) -> bool:
     """
-    Takes a set of data and a dataframe containing upper bounds.
-    Returns False if data exceeds upper bound, True if not.
-    :param data: [{col_id -> row value},...]
-    :param limit: dataframe containing upper bounds
+    Takes a set of table data and a dataframe containing upper bounds.
+    Returns True if every entry is a number between zero and its upper bound.
+    :param data_rows: [{col_id -> row value},...]
+    :param limit: dataframe containing upper bounds, same layout as the table
     :return: boolean value
     """
-    limit = limit.to_dict(orient="records")
-    for i, (data_row, limit_row) in enumerate(zip(data, limit)):
-        for key in data_row:
-            if key == 'Technology':
-                continue
+    limit_rows = limit.to_dict(orient="records")
+    if len(data_rows) != len(limit_rows):
+        return False
+    for data_row, limit_row in zip(data_rows, limit_rows):
+        for key in grid.nodes:
             try:
                 val = float(data_row[key])
                 lim = float(limit_row[key])
-            except (ValueError, TypeError):
+            except (KeyError, ValueError, TypeError):
                 return False
-            if pd.isna(val):        # check if any entry is not a value
-                return False
-            if val > lim:           # check if any value exceeds its limit
+            if pd.isna(val) or val < 0 or val > lim:
                 return False
     return True
 
-def get_investment_cost(installed_capacity: list[dict]) -> float:
+
+# --- Results ----------------------------------------------------------------------------------------------------------
+
+def energy_per_technology(result: ModelResult) -> dict[str, float]:
+    """
+    Sums up the energy over all nodes and hours for each technology and for imports.
+    Pumped storage counts charged plus discharged energy, as both cause operating cost.
+    :return: {technology -> energy in MWh}
+    """
+    energy = {tech: sum(series.values()) for tech, series in result.dispatch.items()}
+    energy[grid.PUMPED_STORAGE] = sum(result.storage_charge.values()) + sum(result.storage_discharge.values())
+    energy[grid.IMPORTS] = sum(result.imports.values())
+    return energy
+
+
+def get_investment_cost(capacity_df: pd.DataFrame) -> float:
     """
     Calculates the total investment cost of a collection of power plants from installed capacities.
-    :param installed_capacity: [{col_id -> row value},...]
+    :param capacity_df: dataframe from capacity_table_to_df
     :return: investment cost in €
     """
-    cost = 0
-    i = 1
-    for row in installed_capacity:
-        tally = 0
-        for node in grid.nodes:
-            tally = tally + float(row[node])
-        cost += tally * df_cost.loc[i, 'investment cost']
-        i = i + 1
-    return cost
+    return sum(capacity_df.loc[tech].sum() * data.tech_value(tech, 'investment cost') for tech in grid.technologies)
 
-def update_cost(result: FlowResult, gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
-    """
-    Calculates variable cost of current hour power dispatch from FlowResult and solar and wind power generation.
-    :param result: single‐time‐step snapshot of grid simulation results
-    :param gen_solar: {node_id -> capacity factor}
-    :param gen_wind: {node_id -> capacity factor}
-    :return: variable cost of power dispatch for current hour in €
-    """
-    cost = (variable_cost(df_cost.loc[grid.technology_ids['biomass'], 'fuel cost'],
-                          df_cost.loc[grid.technology_ids['biomass'], 'operation and maintenance cost'],
-                          sum(result.dispatch_biomass.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['fossil_gas'], 'fuel cost'],
-                            df_cost.loc[grid.technology_ids['fossil_gas'], 'operation and maintenance cost'],
-                            sum(result.dispatch_gas.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['pumped_storage'], 'fuel cost'],
-                            df_cost.loc[grid.technology_ids['pumped_storage'], 'operation and maintenance cost'],
-                            sum(result.dispatch_pumpedstorage.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['run_of_river'], 'fuel cost'],
-                            df_cost.loc[grid.technology_ids['run_of_river'], 'operation and maintenance cost'],
-                            sum(result.dispatch_runofriver.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['solar'], 'fuel cost'],
-                          df_cost.loc[grid.technology_ids['solar'], 'operation and maintenance cost'],
-                          sum(gen_solar.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['wind'], 'fuel cost'],
-                            df_cost.loc[grid.technology_ids['wind'], 'operation and maintenance cost'],
-                            sum(gen_wind.values()))
-            + variable_cost(df_cost.loc[grid.technology_ids['wind']+1, 'fuel cost'],
-                            df_cost.loc[grid.technology_ids['wind']+1, 'operation and maintenance cost'],
-                            sum(get_imports(result.flows).values())))
-    return cost
 
-def update_emission(result: FlowResult, gen_solar: dict[int, float], gen_wind: dict[int, float]) -> float:
+def total_cost(result: ModelResult, capacity_df: pd.DataFrame) -> float:
     """
-    Calculates CO2 emission for current power dispatch from FlowResult and solar and wind power generation.
-    :param result: single‐time‐step snapshot of grid simulation results
-    :param gen_solar: {node_id -> capacity factor}
-    :param gen_wind: {node_id -> capacity factor}
-    :return: CO2 emission for current hour in tCO2 from power dispatch
+    Investment cost plus variable cost of all generation and of imported grey electricity.
+    :return: total cost in €
     """
-    emission = (df_cost.loc[grid.technology_ids['biomass'], 'variable emission'] * sum(result.dispatch_biomass.values())
-                + df_cost.loc[grid.technology_ids['fossil_gas'], 'variable emission'] * sum(result.dispatch_gas.values())
-                + df_cost.loc[grid.technology_ids['pumped_storage'], 'variable emission'] * sum(result.dispatch_pumpedstorage.values())
-                + df_cost.loc[grid.technology_ids['run_of_river'], 'variable emission'] * sum(result.dispatch_runofriver.values())
-                + df_cost.loc[grid.technology_ids['solar'], 'variable emission'] * sum(gen_solar.values())
-                + df_cost.loc[grid.technology_ids['wind'], 'variable emission'] * sum(gen_wind.values())
-                + df_cost.loc[grid.technology_ids['wind']+1, 'variable emission'] * sum(get_imports(result.flows).values()))
-    return emission
+    variable = sum(data.variable_cost_rate(tech) * e for tech, e in energy_per_technology(result).items())
+    return get_investment_cost(capacity_df) + variable
 
-def flatten_timeseries(timeseries: pd.DataFrame) -> pd.DataFrame:
-    """
-    Takes the specific and oddly formatted dataframe timeseries.
-    Returns a long/tidy dataframe
-    :param timeseries: dataframe
-    :return: long/tidy dataframe
-    """
-    rows = []
-    for entry in timeseries:
-        t = entry["t"]
-        for tech, series in entry.items():
-            if tech == "t":
-                continue
-            for idx, val in series.items():
-                idx = int(idx)
-                label = grid.node_map.get(idx, str(idx))
-                rows.append({"t": t, "tech": tech, "idx": label, "value": val})
-    return pd.DataFrame(rows)
 
-def stacked_plot(node: str, df: pd.DataFrame):
+def total_emission(result: ModelResult) -> float:
+    """
+    :return: CO2 emission of all generation and of imported grey electricity in tCO2
+    """
+    return sum(data.tech_value(tech, 'variable emission') * e for tech, e in energy_per_technology(result).items())
+
+
+def to_timeseries(result: ModelResult) -> list[dict]:
+    """
+    Converts dispatch and imports into long/tidy records for the plots.
+    :return: [{'t': hour, 'tech': technology, 'idx': node name, 'value': power in MW},...]
+    """
+    series = {**result.dispatch, grid.IMPORTS: result.imports}
+    return [
+        {'t': t, 'tech': tech, 'idx': grid.node_map[n], 'value': value}
+        for tech, values in series.items()
+        for (n, t), value in values.items()
+    ]
+
+
+def get_relative_utilization(result: ModelResult) -> dict[tuple[int, int], float]:
+    """
+    Maximum flow over the horizon in either direction, relative to the line capacity.
+    :return: {(node_id, node_id) -> utilization between 0 and 1}
+    """
+    utilization = {line: 0.0 for line in grid.monodirectional_lines}
+    for (i, j, _), value in result.flows.items():
+        line = (min(i, j), max(i, j))
+        utilization[line] = max(utilization[line], value)
+    return {line: u / grid.lines[line] for line, u in utilization.items()}
+
+
+# --- Plots ------------------------------------------------------------------------------------------------------------
+
+def stacked_plot(node: str, df: pd.DataFrame) -> go.Figure:
     """
     Takes a selected node and a long/tidy dataframe and returns a plotly stacked area plot.
-    :param node: selected node
+    :param node: selected node name or 'Austria'
     :param df: long/tidy dataframe
     :return: fig
     """
-    if not node == 'Austria':
+    if node == 'Austria':
+        df = df.groupby(['t', 'tech'], as_index=False)['value'].sum()
+    else:
         df = df[df['idx'] == node]
-    fig = px.area(
-        df,
-        x="t",
-        y="value",
-        color="tech",
-        line_group="idx",
-        color_discrete_map=grid.cdm,
-        labels=grid.labels
-    )
-    return fig
+    return px.area(df, x="t", y="value", color="tech", color_discrete_map=grid.cdm, labels=grid.labels)
 
-def plot(node: str, quantity: str, long_df: pd.DataFrame):
+
+def plot(node: str, quantity: str, long_df: pd.DataFrame) -> go.Figure:
     """
-    Takes the selected node and quantity and a long/tidy dataframe.
-    Returns a plot of selected quantity at selected node in form of a dash plotly graph object.
-    :param node: selected node
+    Returns a plot of the selected quantity at the selected node.
+    :param node: selected node name or 'Austria'
     :param quantity: selected quantity
     :param long_df: long/tidy dataframe
     :return: fig
     """
     fig = go.Figure()
     if quantity == 'Demand':
-        df = dataframes['demand_nodes']
-        fig.add_trace(
-            go.Scatter(
-                x=df["timestamp"],
-                y=df[node],
-                fill="tonexty",
-                mode="lines"
-            )
-        )
+        df = data.dataframes['demand_nodes'].iloc[:const.HOURS_TOTAL]
+        y = df[grid.nodes].sum(axis=1) if node == 'Austria' else df[node]
+        fig.add_trace(go.Scatter(x=list(range(len(df))), y=y, fill="tozeroy", mode="lines"))
     else:
+        df = long_df[long_df["tech"] == quantity]
         if node == 'Austria':
-            df = long_df[long_df["tech"] == quantity]
-            df = df.groupby(['t', 'tech'], as_index=False)['value'].sum()
+            df = df.groupby('t', as_index=False)['value'].sum()
         else:
-            df = long_df[(long_df["tech"] == quantity) & (long_df["idx"] == node)]
-        fig.add_trace(
-            go.Scatter(
-                x=df["t"],
-                y=df["value"],
-                mode="lines",
-                fill="tonexty",
-                line={'color':grid.cdm[quantity]}
-            )
-        )
-    fig.update_layout(
-        xaxis_title="Time in h",
-        yaxis_title="Power in MW"
-    )
+            df = df[df["idx"] == node]
+        fig.add_trace(go.Scatter(x=df["t"], y=df["value"], mode="lines", fill="tozeroy",
+                                 line={'color': grid.cdm[quantity]}))
+    fig.update_layout(xaxis_title=grid.labels['t'], yaxis_title=grid.labels['value'])
     return fig
 
-def update_utilization(old_utilization: dict[tuple, float], flows: dict[tuple, float]) -> dict[tuple, float]:
-    """
-    Takes a dict containing the previous maximum power flow over each edge in the network,
-    and a dict containing the current power flow over each edge in the network.
-    Returns a dict containing the updated maximum power flow over each edge in the network.
-    :param old_utilization: {[node_id, node_id] → power flow between nodes in MW}
-    :param flows: {[node_id, node_id] → power flow between nodes in MW}
-    :return: {[node_id, node_id] → power flow between nodes in MW}
-    """
-    new_utilization = old_utilization.copy()
-    for key, value in flows.items():
-        norm_key = normalize_edge(key)
-        if value > new_utilization.get(norm_key, float('-inf')):
-            new_utilization[norm_key] = value
-    return new_utilization
-
-def get_relative_utilization(utilization: dict[tuple, float]) -> dict[tuple, float]:
-    """
-    Takes a dict containing the maximum power flow over each edge in the network.
-    Returns a dict containing the maximum relative utilization of each edge in the network.
-    :param utilization: {[node_id, node_id] → power flow between nodes in MW}
-    :return: {[node_id, node_id] → utilization of edge}
-    """
-    relative_utilization = utilization.copy()
-    for key, value in relative_utilization.items():
-        relative_utilization[key] = value / grid.lines[key]
-    return relative_utilization
 
 def color_gradient(value: float) -> str:
     """
-    Takes a value between 0 and 1.
-    Returns a formated string for a colour gradient from red to green according to the value.
+    Takes a value between 0 and 1 (clamped).
+    Returns a colour on a gradient from green (0) to red (1).
     :param value: float
-    :return: formated string: colour
+    :return: hex colour string
     """
+    value = min(max(value, 0.0), 1.0)
     r = int(255 * value)
     g = int(255 * (1 - value))
     return f'#{r:02x}{g:02x}00'
