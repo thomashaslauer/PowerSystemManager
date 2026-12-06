@@ -10,7 +10,6 @@ Rebuild the country's power plant portfolio, run the optimizer and see whether t
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Dash](https://img.shields.io/badge/Dash-3.0-008DE4?logo=plotly&logoColor=white)
 ![PuLP](https://img.shields.io/badge/Solver-PuLP%20%2F%20CBC-2E8B57)
-![Status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 
 </div>
 
@@ -103,5 +102,3 @@ Transmission line capacities used by the model are defined in [`grid_parameters.
 ## 🎓 Background
 
 Developed as part of a bachelor's thesis at the [Institute of Electricity Economics and Energy Innovation (IEE)](https://www.tugraz.at/institute/iee/home), Graz University of Technology.
-
-**Status:** work in progress.
