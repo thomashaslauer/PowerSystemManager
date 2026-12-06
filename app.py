@@ -162,7 +162,7 @@ app.layout = html.Div([
                              "Hover over a cell to see its maximum.", className="hint"),
                     html.Div(id='status-message', className="mt-2"),
                 ]), header_right=portfolio_controls, className="mb-3"),
-            ], lg=5),
+            ], xl=5),
 
             # Right: results and plot
             dbc.Col([
@@ -173,7 +173,7 @@ app.layout = html.Div([
                 card("Generation and demand", dcc.Graph(id='graph', className="main-graph",
                                                         config={'displaylogo': False, 'displayModeBar': 'hover'}),
                      header_right=graph_controls, className="mb-3"),
-            ], lg=7),
+            ], xl=7),
         ], className="g-3"),
     ], fluid=True, className="app-body"),
 ])

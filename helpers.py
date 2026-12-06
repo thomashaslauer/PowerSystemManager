@@ -178,7 +178,7 @@ def _rgba(hex_color: str, alpha: float) -> str:
 
 def _style(fig: go.Figure) -> go.Figure:
     """
-    Applies the common look of all time series plots: recessive grid, legend above the plot,
+    Applies the common look of all time series plots: recessive grid, legend at the bottom of the figure,
     one tick per day and a unified hover that lists all series of the hovered hour.
     """
     fig.update_layout(
@@ -187,7 +187,9 @@ def _style(fig: go.Figure) -> go.Figure:
         margin={'l': 64, 'r': 16, 't': 32, 'b': 16},
         hovermode='x unified',
         hoverlabel={'font': {'family': FONT}},
-        legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.07, 'x': 0, 'title': None,
+        # Anchored to the figure rather than the plot area, so plotly reserves room for it below the
+        # tick labels however many rows it wraps into
+        legend={'orientation': 'h', 'yref': 'container', 'yanchor': 'bottom', 'y': 0, 'x': 0, 'title': None,
                 'traceorder': 'normal', 'font': {'color': TEXT_PRIMARY}},
         plot_bgcolor='white',
         paper_bgcolor='white',
