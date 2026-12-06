@@ -16,7 +16,7 @@ Rebuild the country's power plant portfolio, run the optimizer and see whether t
 ---
 
 <!-- Add a screenshot of the running app here, e.g. docs/screenshot.png -->
-![Power System Manager](docs/screenshot.png)
+<!![Power System Manager](docs/screenshot.png)>
 
 ## ✨ Features
 
