@@ -167,8 +167,9 @@ FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, s
 TEXT_PRIMARY = '#191919'
 TEXT_SECONDARY = '#666666'
 GRID_COLOR = '#ebebeb'
-UTILIZATION_LOW = '#f4a582'     # line colour at 0 % utilization
-UTILIZATION_HIGH = '#b2182b'    # line colour at 100 % utilization
+UTILIZATION_LOW = '#1a9850'     # line colour at 0 % utilization (green)
+UTILIZATION_MID = '#fee08b'     # line colour at 50 % utilization (yellow)
+UTILIZATION_HIGH = '#d73027'    # line colour at 100 % utilization (red)
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
@@ -277,11 +278,15 @@ def plot(node: str, quantity: str, long_df: pd.DataFrame) -> go.Figure:
 def utilization_color(value: float) -> str:
     """
     Takes a value between 0 and 1 (clamped).
-    Returns a colour on a single-hue ramp from light (0) to dark red (1).
+    Returns a colour on a green (0) - yellow (0.5) - red (1) ramp.
     :param value: float
     :return: hex colour string
     """
     value = min(max(value, 0.0), 1.0)
-    low = [int(UTILIZATION_LOW[k:k + 2], 16) for k in (1, 3, 5)]
-    high = [int(UTILIZATION_HIGH[k:k + 2], 16) for k in (1, 3, 5)]
-    return '#' + ''.join(f'{round(a + (b - a) * value):02x}' for a, b in zip(low, high))
+    if value <= 0.5:
+        start, end, t = UTILIZATION_LOW, UTILIZATION_MID, value * 2
+    else:
+        start, end, t = UTILIZATION_MID, UTILIZATION_HIGH, (value - 0.5) * 2
+    a_rgb = [int(start[k:k + 2], 16) for k in (1, 3, 5)]
+    b_rgb = [int(end[k:k + 2], 16) for k in (1, 3, 5)]
+    return '#' + ''.join(f'{round(a + (b - a) * t):02x}' for a, b in zip(a_rgb, b_rgb))

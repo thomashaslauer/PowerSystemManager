@@ -87,7 +87,7 @@ utilization_legend = html.Div([
     html.Span("0 %"),
     html.Span(className="legend-ramp mx-2",
               style={"background": f"linear-gradient(to right, {helpers.UTILIZATION_LOW}, "
-                                   f"{helpers.UTILIZATION_HIGH})"}),
+                                   f"{helpers.UTILIZATION_MID}, {helpers.UTILIZATION_HIGH})"}),
     html.Span("100 %"),
     html.Span("· line width shows capacity", className="ms-2"),
 ], className="map-legend")
