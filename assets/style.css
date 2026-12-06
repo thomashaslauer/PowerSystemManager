@@ -1,0 +1,75 @@
+/* Loaded automatically by Dash from the assets folder */
+
+body {
+    background: #f4f5f7;
+    color: #191919;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Header */
+.app-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 1.5rem;
+    background: #ffffff;
+    border-bottom: 1px solid #e3e5e8;
+    margin-bottom: 1rem;
+}
+.app-header .logo { height: 56px; }
+.app-title { font-size: 1.6rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.app-subtitle { font-size: 0.9rem; color: #666666; }
+
+.app-body { padding: 0 1.5rem 1rem; }
+
+/* Cards */
+.card { border: 1px solid #e3e5e8; border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.card-title-sm { font-size: 0.95rem; font-weight: 600; margin: 0; }
+.hint { font-size: 0.8rem; color: #666666; margin-top: 0.5rem; }
+
+/* Stat tiles */
+.stat-label { font-size: 0.85rem; color: #666666; }
+.stat-value { font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-unit { font-size: 0.9rem; color: #666666; margin-left: 0.4rem; }
+
+/* Map */
+.grid-map { height: 380px; width: 100%; border-radius: 6px; }
+.map-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+    color: #666666;
+    margin-top: 0.5rem;
+}
+.legend-ramp { display: inline-block; width: 90px; height: 8px; border-radius: 4px; }
+.leaflet-tooltip.node-label {
+    background: rgba(255, 255, 255, 0.9);
+    border: none;
+    box-shadow: none;
+    padding: 0 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #191919;
+}
+.leaflet-tooltip.node-label::before { display: none; }
+
+/* Graph */
+.main-graph { height: calc(100vh - 290px); min-height: 420px; }
+.graph-dropdown { width: 200px; font-size: 0.9rem; }
+.graph-dropdown-wide { width: 230px; }
+
+/* Full-screen spinner while the solver runs; the overlay itself never blocks clicks */
+.loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+/* DataTable tooltips */
+.dash-table-tooltip { font-size: 12px; padding: 4px 8px !important; }

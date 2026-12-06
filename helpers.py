@@ -1,5 +1,4 @@
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 
 import constants as const
@@ -164,18 +163,92 @@ def get_relative_utilization(result: ModelResult) -> dict[tuple[int, int], float
 
 # --- Plots ------------------------------------------------------------------------------------------------------------
 
-def stacked_plot(node: str, df: pd.DataFrame) -> go.Figure:
+FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+TEXT_PRIMARY = '#191919'
+TEXT_SECONDARY = '#666666'
+GRID_COLOR = '#ebebeb'
+UTILIZATION_LOW = '#f4a582'     # line colour at 0 % utilization
+UTILIZATION_HIGH = '#b2182b'    # line colour at 100 % utilization
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    r, g, b = (int(hex_color[k:k + 2], 16) for k in (1, 3, 5))
+    return f'rgba({r},{g},{b},{alpha})'
+
+
+def _style(fig: go.Figure) -> go.Figure:
     """
-    Takes a selected node and a long/tidy dataframe and returns a plotly stacked area plot.
+    Applies the common look of all time series plots: recessive grid, legend above the plot,
+    one tick per day and a unified hover that lists all series of the hovered hour.
+    """
+    fig.update_layout(
+        template='plotly_white',
+        font={'family': FONT, 'color': TEXT_PRIMARY, 'size': 13},
+        margin={'l': 64, 'r': 16, 't': 32, 'b': 16},
+        hovermode='x unified',
+        hoverlabel={'font': {'family': FONT}},
+        legend={'orientation': 'h', 'yanchor': 'top', 'y': -0.07, 'x': 0, 'title': None,
+                'traceorder': 'normal', 'font': {'color': TEXT_PRIMARY}},
+        plot_bgcolor='white',
+        paper_bgcolor='white',
+    )
+    fig.update_xaxes(title=None, tick0=0, dtick=24, range=[0, const.HOURS_TOTAL - 1], ticksuffix=' h',
+                     gridcolor=GRID_COLOR, zeroline=False, showline=False,
+                     title_font={'color': TEXT_SECONDARY}, tickfont={'color': TEXT_SECONDARY})
+    fig.update_yaxes(title=grid.labels['value'], tickformat=',~s', gridcolor=GRID_COLOR,
+                     zerolinecolor='#bdbdbd', title_font={'color': TEXT_SECONDARY},
+                     tickfont={'color': TEXT_SECONDARY})
+    return fig
+
+
+def demand_series(node: str) -> pd.Series:
+    """
+    :param node: node name or 'Austria'
+    :return: demand per hour in MW
+    """
+    df = data.dataframes['demand_nodes'].iloc[:const.HOURS_TOTAL].reset_index(drop=True)
+    return df[grid.nodes].sum(axis=1) if node == 'Austria' else df[node]
+
+
+def _wide(node: str, long_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    :return: dataframe, index: hour, columns: technology, values: power in MW at the node (or summed over Austria)
+    """
+    if node != 'Austria':
+        long_df = long_df[long_df['idx'] == node]
+    return long_df.pivot_table(index='t', columns='tech', values='value', aggfunc='sum')
+
+
+def stacked_plot(node: str, long_df: pd.DataFrame) -> go.Figure:
+    """
+    Takes a selected node and a long/tidy dataframe and returns a stacked area plot of the generation mix
+    with the demand as a line on top. Pumped storage charging is drawn below zero.
     :param node: selected node name or 'Austria'
-    :param df: long/tidy dataframe
+    :param long_df: long/tidy dataframe
     :return: fig
     """
-    if node == 'Austria':
-        df = df.groupby(['t', 'tech'], as_index=False)['value'].sum()
-    else:
-        df = df[df['idx'] == node]
-    return px.area(df, x="t", y="value", color="tech", color_discrete_map=grid.cdm, labels=grid.labels)
+    wide = _wide(node, long_df)
+    fig = go.Figure()
+    for tech in grid.stack_order:
+        if tech not in wide or wide[tech].abs().max() < 1e-6:
+            continue    # technologies that never run are left out of the plot and the legend
+        y = wide[tech]
+        color = grid.cdm[tech]
+        common = dict(x=wide.index, mode='lines', line={'width': 0, 'color': color}, fillcolor=color,
+                      hovertemplate='%{y:,.0f} MW')
+        if tech == grid.PUMPED_STORAGE:
+            fig.add_trace(go.Scatter(y=y.clip(lower=0), name=tech, stackgroup='supply', **common))
+            if y.min() < -1e-6:
+                fig.add_trace(go.Scatter(
+                    y=y.clip(upper=0), name=f'{tech} (charging)', stackgroup='charging',
+                    fillpattern={'shape': '/', 'fgcolor': color, 'bgcolor': 'white', 'solidity': 0.4},
+                    **{**common, 'fillcolor': None}))
+        else:
+            fig.add_trace(go.Scatter(y=y, name=tech, stackgroup='supply', **common))
+    demand = demand_series(node)
+    fig.add_trace(go.Scatter(x=demand.index, y=demand, name='Demand', mode='lines',
+                             line={'color': TEXT_PRIMARY, 'width': 2}, hovertemplate='%{y:,.0f} MW'))
+    return _style(fig)
 
 
 def plot(node: str, quantity: str, long_df: pd.DataFrame) -> go.Figure:
@@ -186,31 +259,27 @@ def plot(node: str, quantity: str, long_df: pd.DataFrame) -> go.Figure:
     :param long_df: long/tidy dataframe
     :return: fig
     """
-    fig = go.Figure()
     if quantity == 'Demand':
-        df = data.dataframes['demand_nodes'].iloc[:const.HOURS_TOTAL]
-        y = df[grid.nodes].sum(axis=1) if node == 'Austria' else df[node]
-        fig.add_trace(go.Scatter(x=list(range(len(df))), y=y, fill="tozeroy", mode="lines"))
+        y, color = demand_series(node), TEXT_PRIMARY
     else:
-        df = long_df[long_df["tech"] == quantity]
-        if node == 'Austria':
-            df = df.groupby('t', as_index=False)['value'].sum()
-        else:
-            df = df[df["idx"] == node]
-        fig.add_trace(go.Scatter(x=df["t"], y=df["value"], mode="lines", fill="tozeroy",
-                                 line={'color': grid.cdm[quantity]}))
-    fig.update_layout(xaxis_title=grid.labels['t'], yaxis_title=grid.labels['value'])
-    return fig
+        wide = _wide(node, long_df)
+        y = wide[quantity] if quantity in wide else pd.Series(0.0, index=range(const.HOURS_TOTAL))
+        color = grid.cdm[quantity]
+    fig = go.Figure(go.Scatter(x=y.index, y=y, name=quantity, mode='lines', fill='tozeroy',
+                               line={'color': color, 'width': 2}, fillcolor=_rgba(color, 0.12),
+                               hovertemplate='%{y:,.0f} MW'))
+    fig.update_layout(showlegend=False)
+    return _style(fig)
 
 
-def color_gradient(value: float) -> str:
+def utilization_color(value: float) -> str:
     """
     Takes a value between 0 and 1 (clamped).
-    Returns a colour on a gradient from green (0) to red (1).
+    Returns a colour on a single-hue ramp from light (0) to dark red (1).
     :param value: float
     :return: hex colour string
     """
     value = min(max(value, 0.0), 1.0)
-    r = int(255 * value)
-    g = int(255 * (1 - value))
-    return f'#{r:02x}{g:02x}00'
+    low = [int(UTILIZATION_LOW[k:k + 2], 16) for k in (1, 3, 5)]
+    high = [int(UTILIZATION_HIGH[k:k + 2], 16) for k in (1, 3, 5)]
+    return '#' + ''.join(f'{round(a + (b - a) * value):02x}' for a, b in zip(low, high))

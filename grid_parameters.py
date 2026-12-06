@@ -29,7 +29,7 @@ dispatchable_technologies = [BIOMASS, FOSSIL_GAS, RUN_OF_RIVER]
 
 nodes = [node_map[i] for i in internal_nodes]
 
-quantities = ['Demand', 'Stacked Plot', *technologies, IMPORTS]
+quantities = ['Stacked Plot', 'Demand', *technologies, IMPORTS]
 
 # Define the bidirectional transmission capacity between two nodes in MW
 lines = {
@@ -69,15 +69,20 @@ node_locations = {
 initial_storage = {i: 0 for i in internal_nodes}
 max_storage = {i: 1000 for i in internal_nodes}
 
+# Colour per technology; checked for colour-vision deficiency in the stacking order below,
+# so neighbouring areas in the stacked plot stay distinguishable
 cdm = {
-    FOSSIL_GAS: '#BFBFBF',
-    BIOMASS: '#C6463B',
-    RUN_OF_RIVER: '#00B0F0',
-    PUMPED_STORAGE: '#3B5A70',
-    WIND: '#92D050',
-    SOLAR: '#FFC000',
-    IMPORTS: '#7F6084'
+    RUN_OF_RIVER: '#257de0',
+    BIOMASS: '#ec4647',
+    WIND: '#008a17',
+    SOLAR: '#f2a600',
+    PUMPED_STORAGE: '#00b894',
+    FOSSIL_GAS: '#f47230',
+    IMPORTS: '#6a4ce2',
 }
+
+# Order of the areas in the stacked plot, bottom to top
+stack_order = list(cdm)
 
 labels = {
     't': 'Time in h',
