@@ -20,12 +20,16 @@ Variables (all >= 0)
 Objective
     min  sum_t ( sum_{g,n} c_g * gen[g,n,t]
                + sum_n c_ps * (ch[n,t] + dis[n,t])
-               + sum_{(i,j) in L, i in X or j in X} fee * flow[i,j,t] )
+               + sum_{(i,j) in L, i in X or j in X} fee * flow[i,j,t]
+               + sum_{(i,j) in L, i in N and j in N} c_flow * flow[i,j,t] )
+
+    The small cost c_flow on internal flows makes the solver pick the least flow that meets demand, so the flows
+    contain no circular or otherwise arbitrary transport between provinces.
 
 Constraints, for all n in N, t in T
     gen[g,n,t] <= cap_g[n]
     ch[n,t] <= cap_ps[n],  dis[n,t] <= cap_ps[n]
-    soc[n,t] = soc[n,t-1] + ch[n,t] - dis[n,t]       (soc[n,-1] = initial storage)
+    soc[n,t] = soc[n,t-1] + eta * ch[n,t] - dis[n,t] (soc[n,-1] = initial storage, eta = round-trip efficiency)
     soc[n,t] <= max_storage[n]
     wind[n,t] + solar[n,t] + sum_g gen[g,n,t] + dis[n,t] - ch[n,t]
         + sum_{(j,n) in L} flow[j,n,t] - sum_{(n,j) in L} flow[n,j,t] = demand[n,t]
@@ -56,6 +60,7 @@ def solve(inp: ModelInput) -> ModelResult:
     G = grid.dispatchable_technologies
     external = set(grid.external_nodes)
     border_lines = [(i, j) for (i, j) in L if i in external or j in external]
+    internal_lines = [(i, j) for (i, j) in L if i not in external and j not in external]
     incoming = {n: [(i, j) for (i, j) in L if j == n] for n in N}
     outgoing = {n: [(i, j) for (i, j) in L if i == n] for n in N}
 
@@ -85,13 +90,15 @@ def solve(inp: ModelInput) -> ModelResult:
         pulp.lpSum(c_gen[g] * gen[g][n, t] for g in G for (n, t) in NT)
         + pulp.lpSum(c_ps * (ch[n, t] + dis[n, t]) for (n, t) in NT)
         + pulp.lpSum(const.IMPORT_FEE * flow[i, j, t] for (i, j) in border_lines for t in T)
+        + pulp.lpSum(const.INTERNAL_FLOW_COST * flow[i, j, t] for (i, j) in internal_lines for t in T)
     ), "Total_Cost"
 
     for n in N:
         prev_soc = inp.initial_storage[n]
         for t in T:
-            # Storage balance
-            prob += soc[n, t] == prev_soc + ch[n, t] - dis[n, t], f"StorageBalance_{n}_{t}"
+            # Storage balance; the round-trip losses are taken when charging
+            prob += (soc[n, t] == prev_soc + const.PUMPED_STORAGE_EFFICIENCY * ch[n, t] - dis[n, t],
+                     f"StorageBalance_{n}_{t}")
             prev_soc = soc[n, t]
 
             # Power balance

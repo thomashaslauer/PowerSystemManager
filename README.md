@@ -26,6 +26,10 @@ The whole horizon (`HOURS_TOTAL` hours) is solved as one LP with the hours as a 
 scheduled over the full week. Wind and solar are fixed by their profiles; biomass, fossil gas, run-of-river and
 pumped storage are dispatched at minimum variable cost. Flows to and from neighbouring countries carry a virtual
 fee (`IMPORT_FEE`) so they are used only as a last resort; imported energy is valued as grey electricity.
+Pumped storage loses `1 - PUMPED_STORAGE_EFFICIENCY` of the charged energy (round-trip losses, taken when charging).
+Flows between provinces carry a tiny virtual cost (`INTERNAL_FLOW_COST`) so the solver chooses the least transport
+needed instead of arbitrary or circular flows; like `IMPORT_FEE`, it only steers the solver and is not part of the
+reported total cost.
 
 ## Project Status
 Work in Progress
